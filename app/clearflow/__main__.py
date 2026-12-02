@@ -1,10 +1,10 @@
-"""Plainsight command line.
+"""Clearflow command line.
 
-  plainsight                      open the editor
-  plainsight edit FILE.mmd        open a file in the editor (Save writes back to it)
-  plainsight render IN [-o OUT]   render .mmd (or every mermaid block in a .md) to .svg, .png or .html
-  plainsight check IN             readability checks; exit code 1 if anything needs fixing
-  plainsight icons QUERY          find icon names
+  clearflow                      open the editor
+  clearflow edit FILE.mmd        open a file in the editor (Save writes back to it)
+  clearflow render IN [-o OUT]   render .mmd (or every mermaid block in a .md) to .svg, .png or .html
+  clearflow check IN             readability checks; exit code 1 if anything needs fixing
+  clearflow icons QUERY          find icon names
 """
 from __future__ import annotations
 
@@ -147,14 +147,14 @@ def cmd_edit(a) -> int:
     httpd, state = server.start(file, port=a.port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     browser = _app_browser()
-    profile = Path.home() / ".plainsight" / "window"
+    profile = Path.home() / ".clearflow" / "window"
     profile.mkdir(parents=True, exist_ok=True)
     if browser and not a.browser_tab:
         subprocess.Popen(browser + [f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900", "--no-first-run", "--no-default-browser-check"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         webbrowser.open(url)
-    print(f"Plainsight is running at {url}  (close the window to stop)")
+    print(f"Clearflow is running at {url}  (close the window to stop)")
     # Stop when the editor window has been closed for a while.
     started = time.time()
     try:
@@ -172,8 +172,8 @@ def cmd_edit(a) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="plainsight", description="Readable diagrams from Mermaid, offline.")
-    ap.add_argument("--version", action="version", version=f"Plainsight {__version__}")
+    ap = argparse.ArgumentParser(prog="clearflow", description="Readable diagrams from Mermaid, offline.")
+    ap.add_argument("--version", action="version", version=f"Clearflow {__version__}")
     sub = ap.add_subparsers(dest="cmd")
 
     def style_args(p):

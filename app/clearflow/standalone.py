@@ -1,5 +1,5 @@
 """Builds one self-contained HTML file that draws a diagram in any browser, with no install and no
-network: Mermaid, ELK, the Plainsight renderer, the font and only the icons the diagram uses are inlined."""
+network: Mermaid, ELK, the Clearflow renderer, the font and only the icons the diagram uses are inlined."""
 from __future__ import annotations
 
 import base64
@@ -11,11 +11,11 @@ from pathlib import Path
 from . import __version__, icons
 
 STATIC = Path(__file__).parent / "static"
-CORE_ORDER = ("themes.js", "lint.js", "plainsight.js")
+CORE_ORDER = ("themes.js", "lint.js", "clearflow.js")
 
 
 def core_bundle() -> str:
-    """The three core ES modules joined into one script that sets window.Plainsight."""
+    """The three core ES modules joined into one script that sets window.Clearflow."""
     parts = []
     for name in CORE_ORDER:
         code = (STATIC / "core" / name).read_text(encoding="utf-8")
@@ -25,7 +25,7 @@ def core_bundle() -> str:
         parts.append(f"// ---- {name} ----\n{code}")
     body = "\n".join(parts)
     return ("(function(){\n" + body +
-            "\nwindow.Plainsight = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION };\n})();")
+            "\nwindow.Clearflow = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION };\n})();")
 
 
 def font_css() -> str:
@@ -57,13 +57,13 @@ footer{{text-align:center;font-size:12px;color:#8a8a92;padding:0 0 24px}}</style
 <script>{vendor("mermaid.min.js")}</script>
 <script>{vendor("elk.bundled.js")}</script>
 <script>{core_bundle().replace("</script", "<\\/script")}</script>
-</head><body><main><div id="d"></div></main><footer>Drawn with Plainsight {__version__}</footer>
+</head><body><main><div id="d"></div></main><footer>Drawn with Clearflow {__version__}</footer>
 <script>
 (async () => {{
   const D = {data};
   await Promise.all([400,500,600,700].map(w => document.fonts.load(w + ' 14px "Hanken Grotesk"')));
   try {{
-    const res = await Plainsight.render(D.text, Object.assign({{ iconResolver: async () => D.icons }}, D.opts));
+    const res = await Clearflow.render(D.text, Object.assign({{ iconResolver: async () => D.icons }}, D.opts));
     document.getElementById('d').innerHTML = res.svg;
   }} catch (e) {{ document.getElementById('d').innerHTML = '<pre></pre>'; document.querySelector('pre').textContent = String(e.message || e); }}
 }})();

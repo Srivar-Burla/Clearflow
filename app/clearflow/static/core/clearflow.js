@@ -1,6 +1,6 @@
-// Plainsight core: turns Mermaid text into a clean, readable SVG.
-// Flowcharts are laid out with ELK and drawn by Plainsight itself (cards with icons, subtitles,
-// badges and status). Every other Mermaid diagram type is drawn by Mermaid with a Plainsight theme.
+// Clearflow core: turns Mermaid text into a clean, readable SVG.
+// Flowcharts are laid out with ELK and drawn by Clearflow itself (cards with icons, subtitles,
+// badges and status). Every other Mermaid diagram type is drawn by Mermaid with a Clearflow theme.
 // Needs the globals `mermaid` (vendor/mermaid.min.js) and `ELK` (vendor/elk.bundled.js).
 
 import { THEMES, TONES, STATUS_TONE, mermaidThemeVariables } from './themes.js';
@@ -31,12 +31,12 @@ function ensureEngines() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Directives. Plainsight extras live in Mermaid comments, so the same file still renders anywhere
+// Directives. Clearflow extras live in Mermaid comments, so the same file still renders anywhere
 // Mermaid does (GitHub, docs sites) and just looks plainer there.
-//   %% plainsight: theme=ink layout=tree curve=smooth spacing=roomy
+//   %% clearflow: theme=ink layout=tree curve=smooth spacing=roomy
 //   %% API: icon=lucide:server sub="Python 3.12" badge=256MB badge="v2:blue" status=ok
 // ---------------------------------------------------------------------------------------------
-const DIRECTIVE = /^\s*%%\s*(?:ps|plainsight)?\s*([A-Za-z0-9_.\-]+)?\s*:\s*(.*)$/;
+const DIRECTIVE = /^\s*%%\s*(?:cf|clearflow)?\s*([A-Za-z0-9_.\-]+)?\s*:\s*(.*)$/;
 const KV = /([A-Za-z_][\w-]*)\s*=\s*("([^"]*)"|'([^']*)'|[^\s]+)/g;
 
 export function parseDirectives(text) {
@@ -48,7 +48,7 @@ export function parseDirectives(text) {
     const body = m[1];
     let target = null;
     let rest = null;
-    const g = body.match(/^(?:plainsight|ps)\s*:\s*(.*)$/i);
+    const g = body.match(/^(?:clearflow|cf)\s*:\s*(.*)$/i);
     if (g) rest = g[1];
     else {
       const n = body.match(/^([A-Za-z0-9_\-]+)\s*:\s*(.*)$/);
@@ -423,16 +423,16 @@ function markerFor(type, thick, id) {
 // ---------------------------------------------------------------------------------------------
 export async function detectType(text) {
   ensureEngines();
-  const d = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripPlainsightFrontmatter(text));
+  const d = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripClearflowFrontmatter(text));
   return d.type;
 }
 
-function stripPlainsightFrontmatter(text) { return text.replace(/^﻿/, ''); }
+function stripClearflowFrontmatter(text) { return text.replace(/^﻿/, ''); }
 
 /**
  * Render Mermaid text to SVG.
  * options: theme, layout, curve, spacing, embedFont (string of @font-face CSS), iconResolver, background (bool)
- * Directives in the text (%% plainsight: ...) override the defaults but not explicit options with force: true.
+ * Directives in the text (%% clearflow: ...) override the defaults but not explicit options with force: true.
  * Returns { svg, width, height, type, engine, warnings }
  */
 export async function render(text, options = {}) {
@@ -447,12 +447,12 @@ export async function render(text, options = {}) {
     for (const k of ['theme', 'layout', 'curve', 'spacing']) if (dir[k] && !options.force) opts[k] = dir[k];
   }
   const theme = THEMES[opts.theme] || THEMES.paper;
-  const diagram = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripPlainsightFrontmatter(text));
+  const diagram = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripClearflowFrontmatter(text));
   const type = diagram.type;
   const warnings = [];
   if (type === 'flowchart-v2' || type === 'flowchart' || type === 'graph') {
     const out = await renderFlowchart(text, diagram, theme, opts, warnings);
-    return { ...out, type: 'flowchart', engine: 'plainsight', warnings };
+    return { ...out, type: 'flowchart', engine: 'clearflow', warnings };
   }
   return { ...(await renderWithMermaid(text, theme, opts)), type, engine: 'mermaid', warnings: lintSource(text, null) };
 }

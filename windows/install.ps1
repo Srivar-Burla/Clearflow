@@ -1,15 +1,15 @@
-# Plainsight installer for Windows.
+# Clearflow installer for Windows.
 # Copies the app, makes a private Python environment, adds Start menu and Desktop shortcuts,
-# puts the `plainsight` command on your PATH and lets you open .mmd files with Plainsight.
+# puts the `clearflow` command on your PATH and lets you open .mmd files with Clearflow.
 param(
-  [string]$Target = "D:\Applications\Tools\Plainsight"
+  [string]$Target = "D:\Applications\Tools\Clearflow"
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $src  = Join-Path (Split-Path -Parent $here) "app"
 if (-not (Test-Path $src)) { $src = Join-Path $here "app" }
 
-Write-Host "Installing Plainsight to $Target"
+Write-Host "Installing Clearflow to $Target"
 
 # 1. Python 3.10 or newer
 $pyExe = $null; $pyArgs = @()
@@ -49,24 +49,24 @@ $vpyw = Join-Path $venv "Scripts\pythonw.exe"
 & $vpy -m pip install --quiet -r (Join-Path $appDir "requirements.txt")
 if ($LASTEXITCODE -ne 0) { throw "Installing Python packages failed." }
 
-# 4. The `plainsight` command
+# 4. The `clearflow` command
 $bin = Join-Path $Target "bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-Set-Content -Encoding ASCII -Path (Join-Path $bin "plainsight.cmd") -Value "@echo off`r`n`"$vpy`" `"$appDir\launch.pyw`" %*"
+Set-Content -Encoding ASCII -Path (Join-Path $bin "clearflow.cmd") -Value "@echo off`r`n`"$vpy`" `"$appDir\launch.pyw`" %*"
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($userPath -split ";" | Where-Object { $_ -eq $bin })) {
   [Environment]::SetEnvironmentVariable("Path", ($userPath.TrimEnd(";") + ";" + $bin), "User")
-  Write-Host "Added $bin to your PATH (open a new terminal to use 'plainsight')."
+  Write-Host "Added $bin to your PATH (open a new terminal to use 'clearflow')."
 }
 
 # 5. Shortcuts: Start menu, Desktop and the install folder
-$icon = Join-Path $appDir "plainsight\static\icon.ico"
+$icon = Join-Path $appDir "clearflow\static\icon.ico"
 $launch = Join-Path $appDir "launch.pyw"
 $shell = New-Object -ComObject WScript.Shell
 $places = @(
-  (Join-Path ([Environment]::GetFolderPath("Programs")) "Plainsight.lnk"),
-  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Plainsight.lnk"),
-  (Join-Path $Target "Plainsight.lnk")
+  (Join-Path ([Environment]::GetFolderPath("Programs")) "Clearflow.lnk"),
+  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Clearflow.lnk"),
+  (Join-Path $Target "Clearflow.lnk")
 )
 foreach ($lnkPath in $places) {
   $lnk = $shell.CreateShortcut($lnkPath)
@@ -78,25 +78,25 @@ foreach ($lnkPath in $places) {
   $lnk.Save()
 }
 
-# 6. Open .mmd files with Plainsight (this user only)
+# 6. Open .mmd files with Clearflow (this user only)
 $cls = "HKCU:\Software\Classes"
 New-Item -Force -Path "$cls\.mmd" | Out-Null
-Set-ItemProperty -Path "$cls\.mmd" -Name "(default)" -Value "Plainsight.Diagram"
+Set-ItemProperty -Path "$cls\.mmd" -Name "(default)" -Value "Clearflow.Diagram"
 New-Item -Force -Path "$cls\.mmd\OpenWithProgids" | Out-Null
-New-ItemProperty -Force -Path "$cls\.mmd\OpenWithProgids" -Name "Plainsight.Diagram" -Value "" -PropertyType String | Out-Null
-New-Item -Force -Path "$cls\Plainsight.Diagram\DefaultIcon" | Out-Null
-Set-ItemProperty -Path "$cls\Plainsight.Diagram" -Name "(default)" -Value "Mermaid diagram"
-Set-ItemProperty -Path "$cls\Plainsight.Diagram\DefaultIcon" -Name "(default)" -Value $icon
-New-Item -Force -Path "$cls\Plainsight.Diagram\shell\open\command" | Out-Null
-Set-ItemProperty -Path "$cls\Plainsight.Diagram\shell\open\command" -Name "(default)" -Value "`"$vpyw`" `"$launch`" edit `"%1`""
+New-ItemProperty -Force -Path "$cls\.mmd\OpenWithProgids" -Name "Clearflow.Diagram" -Value "" -PropertyType String | Out-Null
+New-Item -Force -Path "$cls\Clearflow.Diagram\DefaultIcon" | Out-Null
+Set-ItemProperty -Path "$cls\Clearflow.Diagram" -Name "(default)" -Value "Mermaid diagram"
+Set-ItemProperty -Path "$cls\Clearflow.Diagram\DefaultIcon" -Name "(default)" -Value $icon
+New-Item -Force -Path "$cls\Clearflow.Diagram\shell\open\command" | Out-Null
+Set-ItemProperty -Path "$cls\Clearflow.Diagram\shell\open\command" -Name "(default)" -Value "`"$vpyw`" `"$launch`" edit `"%1`""
 
 # 7. Check rendering works, then open the editor
 $env:PYTHONPATH = $appDir
 $demo = Join-Path $Target "examples\checkout.mmd"
 if (Test-Path $demo) {
-  & $vpy -m plainsight render $demo -o (Join-Path $Target "examples\checkout.png")
+  & $vpy -m clearflow render $demo -o (Join-Path $Target "examples\checkout.png")
   if ($LASTEXITCODE -ne 0) { Write-Host "Rendering test failed. The editor still works; see README for help." -ForegroundColor Yellow }
 }
 Start-Process -FilePath $vpyw -ArgumentList "`"$launch`" edit" -WorkingDirectory $appDir
 Write-Host ""
-Write-Host "Done. Plainsight is opening. Find it later in the Start menu or on your Desktop." -ForegroundColor Green
+Write-Host "Done. Clearflow is opening. Find it later in the Start menu or on your Desktop." -ForegroundColor Green

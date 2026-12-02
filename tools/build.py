@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 sys.path.insert(0, str(ROOT / "app"))
-from plainsight import __version__  # noqa: E402
+from clearflow import __version__  # noqa: E402
 
 SKIP = {"__pycache__", ".pytest_cache"}
 
@@ -26,17 +26,17 @@ def add_tree(z: zipfile.ZipFile, src: Path, arc: str, skip=lambda p: False):
 
 
 def pack(platform: str):
-    out = DIST / f"Plainsight-{platform}.zip"
+    out = DIST / f"Clearflow-{platform}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        add_tree(z, ROOT / "app", "Plainsight/app")
-        add_tree(z, ROOT / "examples", "Plainsight/examples")
+        add_tree(z, ROOT / "app", "Clearflow/app")
+        add_tree(z, ROOT / "examples", "Clearflow/examples")
         for f in ("README.md", "LICENSE", "THIRD_PARTY.md"):
-            z.write(ROOT / f, f"Plainsight/{f}")
+            z.write(ROOT / f, f"Clearflow/{f}")
         if platform == "windows":
-            z.write(ROOT / "windows" / "install.ps1", "Plainsight/install.ps1")
-            z.write(ROOT / "windows" / "Install Plainsight.cmd", "Plainsight/Install Plainsight.cmd")
+            z.write(ROOT / "windows" / "install.ps1", "Clearflow/install.ps1")
+            z.write(ROOT / "windows" / "Install Clearflow.cmd", "Clearflow/Install Clearflow.cmd")
         else:
-            info = zipfile.ZipInfo("Plainsight/install.sh")
+            info = zipfile.ZipInfo("Clearflow/install.sh")
             info.external_attr = 0o755 << 16
             z.writestr(info, (ROOT / "mac" / "install.sh").read_bytes())
     return out
@@ -45,19 +45,19 @@ def pack(platform: str):
 def skill():
     """The skill with its own copy of the renderer. Lucide plus the smaller technology logos only,
     to keep the upload small."""
-    out = DIST / "plainsight-diagrams-skill.zip"
+    out = DIST / "clearflow-diagrams-skill.zip"
     tmp = DIST / "_skill"
     shutil.rmtree(tmp, ignore_errors=True)
-    base = tmp / "plainsight-diagrams"
-    shutil.copytree(ROOT / "skill" / "plainsight-diagrams", base)
-    pkg = base / "scripts" / "plainsight"
-    shutil.copytree(ROOT / "app" / "plainsight", pkg, ignore=shutil.ignore_patterns("__pycache__", "simple-icons*", "logos.json", "linework", "index.html", "icon*.png", "icon.ico"))
-    logos = json.loads((ROOT / "app/plainsight/static/icons/logos.json").read_text())
+    base = tmp / "clearflow-diagrams"
+    shutil.copytree(ROOT / "skill" / "clearflow-diagrams", base)
+    pkg = base / "scripts" / "clearflow"
+    shutil.copytree(ROOT / "app" / "clearflow", pkg, ignore=shutil.ignore_patterns("__pycache__", "simple-icons*", "logos.json", "linework", "index.html", "icon*.png", "icon.ico"))
+    logos = json.loads((ROOT / "app/clearflow/static/icons/logos.json").read_text())
     logos["icons"] = {k: v for k, v in logos["icons"].items() if len(v["body"]) < 8000}
     logos["aliases"] = {k: v for k, v in logos.get("aliases", {}).items() if v["parent"] in logos["icons"]}
     (pkg / "static/icons/logos.json").write_text(json.dumps(logos, separators=(",", ":")))
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        add_tree(z, base, "plainsight-diagrams")
+        add_tree(z, base, "clearflow-diagrams")
     shutil.rmtree(tmp)
     return out
 

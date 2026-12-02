@@ -1,4 +1,4 @@
-"""Local web server for the Plainsight editor and the headless renderer. Listens on 127.0.0.1 only."""
+"""Local web server for the Clearflow editor and the headless renderer. Listens on 127.0.0.1 only."""
 from __future__ import annotations
 
 import json
@@ -26,7 +26,7 @@ class State:
 
 def make_handler(state: State):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "Plainsight/" + __version__
+        server_version = "Clearflow/" + __version__
 
         def log_message(self, *a):  # quiet
             pass

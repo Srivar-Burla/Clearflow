@@ -1,4 +1,4 @@
-// Plainsight themes. Each theme sets the colours, the font and the look of nodes, groups and lines.
+// Clearflow themes. Each theme sets the colours, the font and the look of nodes, groups and lines.
 // "paper" and "ink" follow the Linework design system (light and dark).
 
 const FONT = '"Hanken Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';

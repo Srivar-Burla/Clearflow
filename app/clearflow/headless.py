@@ -25,7 +25,7 @@ def embedded_font_css() -> str:
 
 def _launch(pw):
     errors = []
-    exe = os.environ.get("PLAINSIGHT_BROWSER")
+    exe = os.environ.get("CLEARFLOW_BROWSER")
     if exe:
         return pw.chromium.launch(executable_path=exe)
     channels = ["msedge", "chrome"] if sys.platform == "win32" else ["chrome", "msedge"]
@@ -48,8 +48,8 @@ def session():
         browser = _launch(pw)
         page = browser.new_page(device_scale_factor=2)
         page.goto(f"http://127.0.0.1:{port}/render.html")
-        page.wait_for_function("window.PlainsightReady !== undefined")
-        page.evaluate("window.PlainsightReady")
+        page.wait_for_function("window.ClearflowReady !== undefined")
+        page.evaluate("window.ClearflowReady")
         try:
             yield Renderer(page)
         finally:
@@ -68,7 +68,7 @@ class Renderer:
             opts["embedFont"] = self._font
         return self.page.evaluate(
             """async ([text, opts]) => {
-                const P = await window.PlainsightReady;
+                const P = await window.ClearflowReady;
                 try { return await P.render(text, opts); }
                 catch (e) { return { error: String(e && e.message || e) }; }
             }""",

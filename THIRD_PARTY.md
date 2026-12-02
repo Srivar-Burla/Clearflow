@@ -1,6 +1,6 @@
-# Third-party software bundled with Plainsight
+# Third-party software bundled with Clearflow
 
-Everything below ships inside `app/plainsight/static/` so Plainsight works with no network.
+Everything below ships inside `app/clearflow/static/` so Clearflow works with no network.
 
 | Component | Use | License |
 |---|---|---|

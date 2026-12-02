@@ -1,9 +1,9 @@
 #!/bin/bash
-# Plainsight installer for macOS.
-# Copies the app to ~/Applications/Plainsight, makes a private Python environment,
-# builds Plainsight.app and puts the `plainsight` command in ~/.local/bin.
+# Clearflow installer for macOS.
+# Copies the app to ~/Applications/Clearflow, makes a private Python environment,
+# builds Clearflow.app and puts the `clearflow` command in ~/.local/bin.
 set -euo pipefail
-TARGET="${1:-$HOME/Applications/Plainsight}"
+TARGET="${1:-$HOME/Applications/Clearflow}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/../app"; [ -d "$SRC" ] || SRC="$HERE/app"
 EXAMPLES="$HERE/../examples"; [ -d "$EXAMPLES" ] || EXAMPLES="$HERE/examples"
@@ -14,7 +14,7 @@ for c in python3.13 python3.12 python3.11 python3.10 python3; do
 done
 if [ -z "$PY" ]; then echo "Python 3.10 or newer is needed: brew install python@3.12 (or python.org), then run this again."; exit 1; fi
 
-echo "Installing Plainsight to $TARGET"
+echo "Installing Clearflow to $TARGET"
 mkdir -p "$TARGET"; rm -rf "$TARGET/app"; cp -R "$SRC" "$TARGET/app"
 [ -d "$EXAMPLES" ] && { rm -rf "$TARGET/examples"; cp -R "$EXAMPLES" "$TARGET/examples"; }
 for f in README.md LICENSE; do cp "$HERE/$f" "$TARGET/" 2>/dev/null || cp "$HERE/../$f" "$TARGET/" 2>/dev/null || true; done
@@ -28,34 +28,34 @@ if [ ! -d "/Applications/Google Chrome.app" ] && [ ! -d "/Applications/Microsoft
   "$TARGET/.venv/bin/python" -m playwright install chromium
 fi
 
-# The `plainsight` command
+# The `clearflow` command
 mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/plainsight" <<EOS
+cat > "$HOME/.local/bin/clearflow" <<EOS
 #!/bin/bash
 exec "$TARGET/.venv/bin/python" "$TARGET/app/launch.pyw" "\$@"
 EOS
-chmod +x "$HOME/.local/bin/plainsight"
+chmod +x "$HOME/.local/bin/clearflow"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *)
   if ! grep -q '.local/bin' "$HOME/.zprofile" 2>/dev/null; then echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zprofile"; fi
-  echo "Added ~/.local/bin to your PATH in ~/.zprofile (open a new terminal to use 'plainsight')." ;;
+  echo "Added ~/.local/bin to your PATH in ~/.zprofile (open a new terminal to use 'clearflow')." ;;
 esac
 
-# Plainsight.app (opens the editor)
-APP="$TARGET/Plainsight.app"
+# Clearflow.app (opens the editor)
+APP="$TARGET/Clearflow.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cat > "$APP/Contents/MacOS/Plainsight" <<EOS
+cat > "$APP/Contents/MacOS/Clearflow" <<EOS
 #!/bin/bash
 exec "$TARGET/.venv/bin/python" "$TARGET/app/launch.pyw" edit "\$@"
 EOS
-chmod +x "$APP/Contents/MacOS/Plainsight"
+chmod +x "$APP/Contents/MacOS/Clearflow"
 cat > "$APP/Contents/Info.plist" <<'EOS'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Plainsight</string>
-  <key>CFBundleIdentifier</key><string>io.github.srivar-burla.plainsight</string>
-  <key>CFBundleExecutable</key><string>Plainsight</string>
-  <key>CFBundleIconFile</key><string>Plainsight</string>
+  <key>CFBundleName</key><string>Clearflow</string>
+  <key>CFBundleIdentifier</key><string>io.github.srivar-burla.clearflow</string>
+  <key>CFBundleExecutable</key><string>Clearflow</string>
+  <key>CFBundleIconFile</key><string>Clearflow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleTypeName</key><string>Mermaid diagram</string>
@@ -63,18 +63,18 @@ cat > "$APP/Contents/Info.plist" <<'EOS'
   </dict></array>
 </dict></plist>
 EOS
-PNG="$TARGET/app/plainsight/static/icon-512.png"
+PNG="$TARGET/app/clearflow/static/icon-512.png"
 if [ -f "$PNG" ] && command -v iconutil >/dev/null; then
-  SET="$(mktemp -d)/Plainsight.iconset"; mkdir -p "$SET"
+  SET="$(mktemp -d)/Clearflow.iconset"; mkdir -p "$SET"
   for s in 16 32 64 128 256 512; do sips -z $s $s "$PNG" --out "$SET/icon_${s}x${s}.png" >/dev/null; done
   for s in 16 32 128 256; do cp "$SET/icon_$((s*2))x$((s*2)).png" "$SET/icon_${s}x${s}@2x.png"; done
-  iconutil -c icns "$SET" -o "$APP/Contents/Resources/Plainsight.icns" || true
+  iconutil -c icns "$SET" -o "$APP/Contents/Resources/Clearflow.icns" || true
 fi
 codesign --force --deep --sign - "$APP" 2>/dev/null || true
 
 # Check rendering works, then open the editor
 if [ -f "$TARGET/examples/checkout.mmd" ]; then
-  "$HOME/.local/bin/plainsight" render "$TARGET/examples/checkout.mmd" -o "$TARGET/examples/checkout.png" || echo "Rendering test failed. The editor still works; see README for help."
+  "$HOME/.local/bin/clearflow" render "$TARGET/examples/checkout.mmd" -o "$TARGET/examples/checkout.png" || echo "Rendering test failed. The editor still works; see README for help."
 fi
 open "$APP"
-echo "Done. Plainsight.app is in $TARGET. Drag it to the Dock to keep it handy."
+echo "Done. Clearflow.app is in $TARGET. Drag it to the Dock to keep it handy."

@@ -1,4 +1,4 @@
-"""Plainsight renderer bundled with the skill. Same commands as the `plainsight` CLI:
+"""Clearflow renderer bundled with the skill. Same commands as the `clearflow` CLI:
 
   python scripts/render.py render diagram.mmd -o diagram.png   (needs Chrome, Edge or Playwright's Chromium)
   python scripts/render.py render diagram.mmd -o diagram.html  (needs nothing: one self-contained page)
@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from plainsight.__main__ import main  # noqa: E402
+from clearflow.__main__ import main  # noqa: E402
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))

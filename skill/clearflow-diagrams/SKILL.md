@@ -1,11 +1,11 @@
 ---
-name: plainsight-diagrams
-description: Draw diagrams (flowcharts, architecture, pipelines, sequence, ER, state, class) as clean, readable images with Plainsight instead of raw Mermaid. Use whenever a diagram is asked for or would explain something better than prose.
+name: clearflow-diagrams
+description: Draw diagrams (flowcharts, architecture, pipelines, sequence, ER, state, class) as clean, readable images with Clearflow instead of raw Mermaid. Use whenever a diagram is asked for or would explain something better than prose.
 ---
 
-# Plainsight diagrams
+# Clearflow diagrams
 
-Plainsight is an offline, open-source renderer that reads normal Mermaid and draws it as a
+Clearflow is an offline, open-source renderer that reads normal Mermaid and draws it as a
 readable picture: tidy layout (ELK), card-style boxes with icons, subtitles, badges and status,
 grouped areas with tints, labelled lines and calm themes. It also runs readability checks.
 Use it whenever you would otherwise write a Mermaid block or a diagram would help.
@@ -13,7 +13,7 @@ Use it whenever you would otherwise write a Mermaid block or a diagram would hel
 Do not hand over a raw ```mermaid block as the finished answer. Give a rendered image (or page),
 and offer the source. The exception is when the person asks for Mermaid code, or the diagram is
 going somewhere that renders Mermaid itself (a GitHub README, a docs site). Then still follow the
-writing rules below, because Plainsight extras sit in `%%` comments and are safe there.
+writing rules below, because Clearflow extras sit in `%%` comments and are safe there.
 
 ## 1. Plan before you write
 
@@ -42,10 +42,10 @@ writing rules below, because Plainsight extras sit in `%%` comments and are safe
 - Short ids (`api`, `db`, `q`). No `style`/`classDef` colours: the theme handles colour.
 - Every box should connect to something.
 
-## 3. Plainsight extras (in `%%` comments, ignored by plain Mermaid)
+## 3. Clearflow extras (in `%%` comments, ignored by plain Mermaid)
 
 ```
-%% plainsight: theme=paper layout=layered curve=rounded spacing=normal
+%% clearflow: theme=paper layout=layered curve=rounded spacing=normal
 %% api: icon=lucide:server sub="Python 3.12" badge=256MB badge="beta:amber" status=ok
 ```
 
@@ -56,21 +56,21 @@ writing rules below, because Plainsight extras sit in `%%` comments and are safe
   credit-card, bell, mail, cloud, lock, cpu, git-branch, package, boxes, chart-line, file-text),
   `logos:<name>` for technology logos (postgresql, redis, kafka-icon, docker-icon, kubernetes,
   aws-lambda, aws-s3, google-cloud, microsoft-azure, github-icon, python, react, nodejs-icon),
-  `simple-icons:<name>` for other brands. Run `plainsight icons <word>` to look one up.
+  `simple-icons:<name>` for other brands. Run `clearflow icons <word>` to look one up.
   Use icons on most boxes of an architecture diagram; skip them on process and decision flows.
 - badge: short tags (runtime, size, version); add a colour with `text:blue|green|amber|red|violet|teal`.
 - status: `ok`, `warn`, `error`, `active`, `pending` — only when health or state matters.
 
 ## 4. Render it — use the first route that works
 
-**A. The `plainsight` command is installed** (check with `command -v plainsight`, or `where plainsight` on Windows):
+**A. The `clearflow` command is installed** (check with `command -v clearflow`, or `where clearflow` on Windows):
 
 1. Write the diagram to a `.mmd` file next to the work (or in the outputs folder).
-2. `plainsight check diagram.mmd` and fix every "warn" note; consider the "info" notes.
-3. `plainsight render diagram.mmd -o diagram.png` (add `-o diagram.svg` for documents; `--theme ink` for dark).
-4. Show or attach the PNG. Mention the person can open it in the editor with `plainsight edit diagram.mmd`.
+2. `clearflow check diagram.mmd` and fix every "warn" note; consider the "info" notes.
+3. `clearflow render diagram.mmd -o diagram.png` (add `-o diagram.svg` for documents; `--theme ink` for dark).
+4. Show or attach the PNG. Mention the person can open it in the editor with `clearflow edit diagram.mmd`.
 
-A Markdown file works too: `plainsight render notes.md -f png` renders every mermaid block in it.
+A Markdown file works too: `clearflow render notes.md -f png` renders every mermaid block in it.
 
 **B. This skill folder has `scripts/render.py`** (the packaged skill): run
 `python scripts/render.py render diagram.mmd -o diagram.png`. If it says no browser is
@@ -78,7 +78,7 @@ available, run it again with `-o diagram.html`: that writes one self-contained p
 diagram in any browser with no network. Share that file (or publish it as an artifact).
 
 **C. Neither is available** (for example a plain chat): make an HTML artifact that draws the
-Mermaid with ELK layout and a Plainsight-like theme. Apply all the writing rules; the `%%` extras
+Mermaid with ELK layout and a Clearflow-like theme. Apply all the writing rules; the `%%` extras
 are ignored on this route, so put subtitles in the labels with `<br>`. Template:
 
 ```html
@@ -104,7 +104,7 @@ mermaid.initialize({ startOnLoad: true });
 </script>
 ```
 
-Say once, briefly, that the full Plainsight look (icons, badges, cards) needs Plainsight installed.
+Say once, briefly, that the full Clearflow look (icons, badges, cards) needs Clearflow installed.
 
 ## 5. After rendering
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plainsight</title>
+<title>Clearflow</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="linework/tokens.css">
@@ -76,7 +76,7 @@
 <body>
 <header class="lw-topbar">
   <div class="bar">
-    <span class="lw-brand">Plainsight <span class="lw-brand-ver" id="ver">v0.1.0</span></span>
+    <span class="lw-brand">Clearflow <span class="lw-brand-ver" id="ver">v0.1.0</span></span>
     <span class="fname" id="fname" title="">Untitled.mmd</span>
   </div>
   <div class="bar">
@@ -110,7 +110,7 @@
     </div>
     <div class="msg" id="err" hidden></div>
     <div class="drawer" id="help" hidden>
-      <p class="hint">Plainsight reads normal Mermaid. Extras go in <code>%%</code> comment lines, so the file still works on GitHub and anywhere else Mermaid runs.</p>
+      <p class="hint">Clearflow reads normal Mermaid. Extras go in <code>%%</code> comment lines, so the file still works on GitHub and anywhere else Mermaid runs.</p>
       <p class="hint"><code>%% API: icon=lucide:server sub="Python 3.12" badge=256MB badge="beta:amber" status=ok</code></p>
       <p class="hint">Status: ok, warn, error, active, pending. Badge colours: blue, green, amber, red, violet, teal. Use <code>&lt;br&gt;</code> in a label for a subtitle line: <code>A[Orders&lt;br&gt;Lambda]</code>.</p>
     </div>
@@ -157,7 +157,7 @@ import { EXAMPLES } from './core/examples.js';
 const P = await ready();
 const $ = id => document.getElementById(id);
 const src = $('src'), gutter = $('gutter'), canvas = $('canvas'), stage = $('stage');
-const DRAFT = 'plainsight.draft';
+const DRAFT = 'clearflow.draft';
 let file = { name: 'Untitled.mmd', fromDisk: false, token: null };
 let saved = '';
 let last = null;          // last good render
@@ -170,14 +170,14 @@ fetch('api/version').then(r => r.json()).then(v => $('ver').textContent = 'v' + 
 setInterval(() => fetch('api/ping').catch(() => {}), 5000); fetch('api/ping').catch(() => {});
 
 // ---------- directives in the code (style lives in the file) ----------
-const DIR_RE = /^\s*%%\s*plainsight\s*:.*$/im;
+const DIR_RE = /^\s*%%\s*clearflow\s*:.*$/im;
 function readStyle(text) { return P.parseDirectives(text).global; }
 function writeStyle(key, value) {
   const st = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal', ...readStyle(src.value) };
   st[key] = value;
   const defaults = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal' };
   const parts = Object.entries(st).filter(([k, v]) => k in defaults && v !== defaults[k]).map(([k, v]) => `${k}=${v}`);
-  const line = parts.length ? `%% plainsight: ${parts.join(' ')}` : '';
+  const line = parts.length ? `%% clearflow: ${parts.join(' ')}` : '';
   let text = src.value;
   if (DIR_RE.test(text)) text = text.replace(DIR_RE, line).replace(/^\n/, '');
   else if (line) text = line + '\n' + text;

@@ -7,8 +7,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 
-from plainsight import icons, standalone  # noqa: E402
-from plainsight.__main__ import _sources  # noqa: E402
+from clearflow import icons, standalone  # noqa: E402
+from clearflow.__main__ import _sources  # noqa: E402
 
 EXAMPLES = sorted((ROOT / "examples").glob("*.mmd"))
 
@@ -29,7 +29,7 @@ def test_markdown_blocks(tmp_path):
 
 def test_standalone_html_is_self_contained():
     page = standalone.build((ROOT / "examples/checkout.mmd").read_text(), title="t")
-    assert "window.Plainsight" in page and "lucide:users" in page
+    assert "window.Clearflow" in page and "lucide:users" in page
     assert 'src="http' not in page and 'href="http' not in page
 
 
@@ -43,7 +43,7 @@ def _browser_available():
 
 @pytest.mark.skipif(not _browser_available(), reason="playwright not installed")
 def test_render_examples(tmp_path):
-    from plainsight import headless
+    from clearflow import headless
 
     with headless.session() as r:
         for f in EXAMPLES:
