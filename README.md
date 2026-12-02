@@ -13,7 +13,8 @@ hard to read. Nothing leaves your computer.
 
 - **Desktop editor** (`Clearflow.exe` / the Start menu on Windows, `Clearflow.app` on Mac): a
   native app window, with no browser and no local server. Type Mermaid on the left, see the drawing on the right as you type. Pick a theme, layout, line style and spacing;
-  search 4,000+ icons; export PNG or SVG, or copy the image. Opens and saves `.mmd` files.
+  drag boxes (or a group by its title) to place them yourself and the lines follow; search 4,000+
+  icons; export PNG or SVG, or copy the image. Opens and saves `.mmd` files.
 - **Command line**: `clearflow render`, `clearflow check`, `clearflow icons`, `clearflow edit`.
 - **Claude skill** (`skill/clearflow-diagrams`): makes Claude plan diagrams properly and hand you
   a rendered picture instead of raw Mermaid.
@@ -73,6 +74,7 @@ flowchart LR
 | `sub` | a subtitle line (or write `Title<br>Subtitle` in the label) |
 | `badge` | a short tag, repeatable; colour with `text:blue|green|amber|red|violet|teal` |
 | `status` | `ok`, `warn`, `error`, `active`, `pending` |
+| `at` | `x,y`: where you placed the box (its centre). The editor writes this when you drag a box; the other boxes are still laid out automatically. **Reset positions** in the editor removes them all. |
 
 ### Checks
 

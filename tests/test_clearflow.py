@@ -54,5 +54,12 @@ def test_render_examples(tmp_path):
         assert any(w["code"] == "unlabelled-branch" for w in res["warnings"])
         res = r.render("flowchart LR\n A --> \n")
         assert "error" in res
+        # A box moved by hand keeps its centre; the others are still laid out.
+        res = r.render("%% B: at=400,300\nflowchart LR\n A-->B\n A-->C\n")
+        bb = res["layout"]["boxes"]["B"]
+        assert abs(bb["x"] + bb["w"] / 2 - 400) < 0.5 and abs(bb["y"] + bb["h"] / 2 - 300) < 0.5 and bb["pinned"]
+        assert not res["layout"]["boxes"]["C"]["pinned"]
+        for layout in ("tree", "radial", "organic"):
+            assert r.render("flowchart TD\n subgraph g [G]\n A-->B\n end\n B-->|x| C\n", layout=layout)["svg"].startswith("<svg")
         png = r.png(r.render("flowchart LR\n A-->B\n")["svg"])
         assert png[:4] == b"\x89PNG"

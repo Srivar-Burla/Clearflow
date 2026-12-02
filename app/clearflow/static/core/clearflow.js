@@ -35,6 +35,7 @@ function ensureEngines() {
 // Mermaid does (GitHub, docs sites) and just looks plainer there.
 //   %% clearflow: theme=ink layout=tree curve=smooth spacing=roomy
 //   %% API: icon=lucide:server sub="Python 3.12" badge=256MB badge="v2:blue" status=ok
+//   %% API: at=420,180      (a box moved by hand: its centre, kept when the rest is laid out)
 // ---------------------------------------------------------------------------------------------
 const DIRECTIVE = /^\s*%%\s*(?:cf|clearflow)?\s*([A-Za-z0-9_.\-]+)?\s*:\s*(.*)$/;
 const KV = /([A-Za-z_][\w-]*)\s*=\s*("([^"]*)"|'([^']*)'|[^\s]+)/g;
@@ -213,12 +214,22 @@ function elkOptions(opts, dir) {
   };
   switch (opts.layout) {
     case 'tree':
-      return { ...base, 'elk.algorithm': 'mrtree', 'elk.direction': ELK_DIR[dir] || 'DOWN', 'elk.mrtree.weighting': 'CONSTRAINT', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' };
+      // A layered layout with parents centred over their children: reads like a tree, but still
+      // copes with shared children, groups and edge labels (a strict tree algorithm does not).
+      return {
+        ...layered(opts, dir, layers),
+        'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
+        'elk.layered.nodePlacement.bk.fixedAlignment': 'BALANCED',
+        'elk.layered.spacing.nodeNodeBetweenLayers': String(layers + 14),
+      };
     case 'radial':
       return { ...base, 'elk.algorithm': 'radial', 'elk.radial.compactor': 'WEDGE_COMPACTION', 'elk.spacing.nodeNode': String(nn + 10) };
     case 'organic':
       return { ...base, 'elk.algorithm': 'stress', 'elk.stress.desiredEdgeLength': String(layers * 2.2) };
     default:
+      return layered(opts, dir, layers);
+  }
+  function layered() {
       return {
         ...base,
         'elk.algorithm': 'layered',
@@ -238,6 +249,85 @@ function elkOptions(opts, dir) {
         'elk.edgeLabels.inline': 'true',
       };
   }
+}
+const ELK_ROUTED = new Set(['layered', 'tree']);
+
+// ELK is the slow part, so the last few layouts are kept: dragging a box re-draws without
+// laying the graph out again.
+const elkCache = new Map();
+async function layoutCached(graph) {
+  const key = JSON.stringify(graph);
+  if (elkCache.has(key)) return structuredClone(elkCache.get(key));
+  const laid = await layoutCached(graph);
+  elkCache.set(key, structuredClone(laid));
+  if (elkCache.size > 8) elkCache.delete(elkCache.keys().next().value);
+  return laid;
+}
+
+// A right-angle route between two boxes, used for lines that touch a box moved by hand.
+// Prefers leaving along the diagram's direction, and falls back to an L or a straight line.
+function orthoRoute(s, t, horizontal) {
+  const sx0 = s.ax, sx1 = s.ax + s.w, sy0 = s.ay, sy1 = s.ay + s.h;
+  const tx0 = t.ax, tx1 = t.ax + t.w, ty0 = t.ay, ty1 = t.ay + t.h;
+  const sc = { x: (sx0 + sx1) / 2, y: (sy0 + sy1) / 2 }, tc = { x: (tx0 + tx1) / 2, y: (ty0 + ty1) / 2 };
+  const ox = Math.min(sx1, tx1) - Math.max(sx0, tx0), oy = Math.min(sy1, ty1) - Math.max(sy0, ty0);
+  const gapX = Math.max(tx0 - sx1, sx0 - tx1), gapY = Math.max(ty0 - sy1, sy0 - ty1);
+  const right = tc.x > sc.x, down = tc.y > sc.y;
+  const MIN = 26;
+  if (gapY > 8 && ox > 30) { const x = (Math.max(sx0, tx0) + Math.min(sx1, tx1)) / 2; return [{ x, y: down ? sy1 : sy0 }, { x, y: down ? ty0 : ty1 }]; }
+  if (gapX > 8 && oy > 20) { const y = (Math.max(sy0, ty0) + Math.min(sy1, ty1)) / 2; return [{ x: right ? sx1 : sx0, y }, { x: right ? tx0 : tx1, y }]; }
+  let useH = horizontal ? gapX >= MIN || gapY < MIN : !(gapY >= MIN || gapX < MIN);
+  if (useH && gapX >= MIN) {
+    const a = right ? sx1 : sx0, b = right ? tx0 : tx1, m = (a + b) / 2;
+    return [{ x: a, y: sc.y }, { x: m, y: sc.y }, { x: m, y: tc.y }, { x: b, y: tc.y }];
+  }
+  if (!useH && gapY >= MIN) {
+    const a = down ? sy1 : sy0, b = down ? ty0 : ty1, m = (a + b) / 2;
+    return [{ x: sc.x, y: a }, { x: sc.x, y: m }, { x: tc.x, y: m }, { x: tc.x, y: b }];
+  }
+  // Close on both axes: an L from the side of one box to the top or bottom of the other.
+  if (gapX > 0 && (tc.x < sx0 || tc.x > sx1) && (sc.y < ty0 || sc.y > ty1)) return [{ x: right ? sx1 : sx0, y: sc.y }, { x: tc.x, y: sc.y }, { x: tc.x, y: down ? ty0 : ty1 }];
+  if (gapY > 0 && (tc.y < sy0 || tc.y > sy1) && (sc.x < tx0 || sc.x > tx1)) return [{ x: sc.x, y: down ? sy1 : sy0 }, { x: sc.x, y: tc.y }, { x: right ? tx0 : tx1, y: tc.y }];
+  return [clipToShape(s, tc), clipToShape(t, sc)];
+}
+// Several re-routed lines meeting the same side of a box would sit on top of each other; fan their
+// ends out along that side (ordered by where each line comes from) and keep the bends square.
+function spreadPorts(list, byId) {
+  const sides = new Map();
+  for (const e of list) {
+    if (e.pts.length < 3) continue;
+    for (const end of [0, 1]) {
+      const i = end ? e.pts.length - 1 : 0, j = end ? i - 1 : 1;
+      const n = byId.get(end ? e.dst : e.src), a = e.pts[i], b = e.pts[j];
+      if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(n.kind)) continue;
+      const horiz = Math.abs(a.y - b.y) < 0.5;
+      const side = horiz ? (a.x <= n.ax + 0.5 ? 'L' : 'R') : (a.y <= n.ay + 0.5 ? 'T' : 'B');
+      const key = n.id + side;
+      if (!sides.has(key)) sides.set(key, { n, horiz, list: [] });
+      const far = e.pts[end ? 0 : e.pts.length - 1];
+      sides.get(key).list.push({ e, i, j, order: horiz ? far.y : far.x });
+    }
+  }
+  for (const { n, horiz, list: ends } of sides.values()) {
+    if (ends.length < 2) continue;
+    ends.sort((p, q) => p.order - q.order);
+    const span = (horiz ? n.h : n.w) * 0.6, start = (horiz ? n.ay + n.h / 2 : n.ax + n.w / 2) - span / 2;
+    ends.forEach((p, k) => {
+      const v = start + span * (k + 0.5) / ends.length;
+      const a = p.e.pts[p.i], b = p.e.pts[p.j];
+      if (horiz) { a.y = v; b.y = v; } else { a.x = v; b.x = v; }
+    });
+  }
+  for (const e of list) {
+    if (!e.label) continue;
+    let best = 0, bi = 0;
+    for (let i = 0; i < e.pts.length - 1; i++) { const d = Math.hypot(e.pts[i + 1].x - e.pts[i].x, e.pts[i + 1].y - e.pts[i].y); if (d > best) { best = d; bi = i; } }
+    e.labelPos = { x: (e.pts[bi].x + e.pts[bi + 1].x) / 2, y: (e.pts[bi].y + e.pts[bi + 1].y) / 2 };
+  }
+}
+function parseAt(v) {
+  const m = String(v || '').match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -565,10 +655,6 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     graph.children = leaves.map(m => ({ id: m.id, width: m.w, height: m.h }));
     graph.edges = graph.edges.filter(e => !byId.get(e.sources[0]).isGroup && !byId.get(e.targets[0]).isGroup);
   }
-  if (opts.layout === 'tree') {
-    // mrtree needs a forest; keep edges that form one and draw the rest straight.
-    graph.layoutOptions['elk.hierarchyHandling'] = 'SEPARATE_CHILDREN';
-  }
 
   const laid = await elk.layout(graph);
 
@@ -583,6 +669,29 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
   };
   walk(laid, 0, 0);
   for (const [id, p] of pos) { const m = byId.get(id); if (m) Object.assign(m, { ax: p.ax, ay: p.ay, w: p.w, h: p.h }); }
+
+  // Boxes moved by hand (`%% id: at=x,y`, or opts.positions while dragging) keep their centre.
+  const moved = new Set();
+  for (const m of leaves) {
+    const at = opts.positions?.[m.id] || parseAt(extra[m.id]?.at);
+    if (!at || m.ax === undefined) continue;
+    m.ax = at.x - m.w / 2; m.ay = at.y - m.h / 2;
+    moved.add(m.id);
+  }
+  if (moved.size && !flat) {
+    // Re-fit the groups that hold a moved box, innermost first.
+    const holds = g => { const stack = [...g.children]; while (stack.length) { const c = stack.pop(); if (moved.has(c.id)) return true; stack.push(...c.children); } return false; };
+    for (const g of [...groups].sort((a, b) => depthOf(b) - depthOf(a))) {
+      if (!holds(g)) continue;
+      const ms = g.children.filter(c => c.ax !== undefined && c.w);
+      if (!ms.length) continue;
+      const x0 = Math.min(...ms.map(c => c.ax)) - 16, y0 = Math.min(...ms.map(c => c.ay)) - GROUP_TITLE_H - 8;
+      const x1 = Math.max(...ms.map(c => c.ax + c.w)) + 16, y1 = Math.max(...ms.map(c => c.ay + c.h)) + 16;
+      const minW = Math.ceil(textWidth(g.title.toUpperCase(), 12, 600) * 1.05 + 40);
+      Object.assign(g, { ax: x0, ay: y0, w: Math.max(x1 - x0, minW), h: y1 - y0 });
+      moved.add(g.id);
+    }
+  }
 
   if (flat) {
     // Fit each group around its members (deepest first).
@@ -610,7 +719,8 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const s = byId.get(e.src), t = byId.get(e.dst);
     let pts = null, labelPos = null;
     const sec = rec?.e.sections?.[0];
-    if (sec && opts.layout === 'layered') {
+    const touched = moved.has(e.src) || moved.has(e.dst);
+    if (sec && ELK_ROUTED.has(opts.layout) && !touched) {
       const off = rec.e.container !== undefined ? containerOffset(rec.e.container) : { x: rec.ox, y: rec.oy };
       pts = [sec.startPoint, ...(sec.bendPoints || []), sec.endPoint].map(p => ({ x: p.x + off.x, y: p.y + off.y }));
       const L = rec.e.labels?.[0];
@@ -619,8 +729,10 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     if (!pts) {
       if (s.ax === undefined || t.ax === undefined) continue;
       const sc = { x: s.ax + s.w / 2, y: s.ay + s.h / 2 }, tc = { x: t.ax + t.w / 2, y: t.ay + t.h / 2 };
-      pts = [clipToShape(s, tc), clipToShape(t, sc)];
-    } else {
+      if (touched && ELK_ROUTED.has(opts.layout) && opts.curve !== 'straight' && s !== t) { pts = orthoRoute(s, t, direction === 'LR' || direction === 'RL'); e.rerouted = true; }
+      else pts = [clipToShape(s, tc), clipToShape(t, sc)];
+    }
+    if (pts.length > 1) {
       // ELK routes to the bounding box; pull the ends onto round, diamond and slanted outlines.
       if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(s.kind)) pts[0] = snapToOutline(s, pts[0], pts[1]);
       if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(t.kind)) pts[pts.length - 1] = snapToOutline(t, pts[pts.length - 1], pts[pts.length - 2]);
@@ -633,6 +745,8 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     }
     drawnEdges.push({ ...e, pts, labelPos });
   }
+
+  spreadPorts(drawnEdges.filter(e => e.rerouted), byId);
 
   // Bounds
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -671,7 +785,10 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
   svg += '</svg>';
 
   warnings.push(...lintSource(text, { nodes: leaves, groups, edges }), ...lintLayout(drawnEdges, leaves));
-  return { svg, width, height };
+  // Where everything ended up, for the editor's drag and drop.
+  const boxes = {};
+  for (const m of byId.values()) if (m.ax !== undefined && m.w) boxes[m.id] = { x: m.ax, y: m.ay, w: m.w, h: m.h, group: m.isGroup, parent: m.parent, pinned: moved.has(m.id) && !m.isGroup };
+  return { svg, width, height, layout: { x: vx, y: vy, boxes } };
 }
 
 /** Readability checks without drawing anything. */

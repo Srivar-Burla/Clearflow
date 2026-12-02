@@ -60,6 +60,8 @@ writing rules below, because Clearflow extras sit in `%%` comments and are safe 
   Use icons on most boxes of an architecture diagram; skip them on process and decision flows.
 - badge: short tags (runtime, size, version); add a colour with `text:blue|green|amber|red|violet|teal`.
 - status: `ok`, `warn`, `error`, `active`, `pending`, only when health or state matters.
+- at: `x,y`, a box the person placed by hand in the editor. Keep existing `at=` values when you
+  edit a file; do not invent them yourself, the automatic layout is better for new diagrams.
 
 ## 4. Render it: use the first route that works
 
