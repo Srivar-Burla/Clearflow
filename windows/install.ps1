@@ -35,7 +35,7 @@ if (Test-Path $appDir) { Remove-Item -Recurse -Force $appDir }
 Copy-Item -Recurse -Force $src $appDir
 foreach ($f in @("README.md", "LICENSE")) { Copy-Item -Force (Join-Path $here $f) $Target -ErrorAction SilentlyContinue; Copy-Item -Force (Join-Path (Split-Path -Parent $here) $f) $Target -ErrorAction SilentlyContinue }
 $ex = Join-Path (Split-Path -Parent $here) "examples"; if (-not (Test-Path $ex)) { $ex = Join-Path $here "examples" }
-if (Test-Path $ex) { Copy-Item -Recurse -Force $ex (Join-Path $Target "examples") }
+if (Test-Path $ex) { $exOut = Join-Path $Target "examples"; New-Item -ItemType Directory -Force -Path $exOut | Out-Null; Copy-Item -Recurse -Force "$ex\*" $exOut }
 
 # 3. Private Python environment with Playwright (it drives Microsoft Edge to render images)
 $venv = Join-Path $Target ".venv"
