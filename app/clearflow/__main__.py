@@ -10,13 +10,8 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
-import shutil
-import subprocess
 import sys
-import time
-import webbrowser
 from pathlib import Path
 
 from . import __version__
@@ -120,55 +115,10 @@ def cmd_icons(a) -> int:
     return 0
 
 
-def _app_browser() -> list[str] | None:
-    """A Chromium browser that can open a page as its own app window."""
-    cands = []
-    if sys.platform == "win32":
-        for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
-            cands += [Path(base) / "Microsoft/Edge/Application/msedge.exe", Path(base) / "Google/Chrome/Application/chrome.exe"]
-    elif sys.platform == "darwin":
-        for root in (Path("/Applications"), Path.home() / "Applications"):
-            cands += [root / "Google Chrome.app/Contents/MacOS/Google Chrome", root / "Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-                      root / "Brave Browser.app/Contents/MacOS/Brave Browser", root / "Chromium.app/Contents/MacOS/Chromium"]
-    else:
-        cands += [Path(p) for p in filter(None, (shutil.which("google-chrome"), shutil.which("chromium"), shutil.which("microsoft-edge")))]
-    for c in cands:
-        if c.exists():
-            return [str(c)]
-    return None
-
-
 def cmd_edit(a) -> int:
-    from . import server
+    from . import desktop
 
-    file = Path(a.file).resolve() if a.file else None
-    if file and not file.exists():
-        file.write_text("flowchart LR\n  A[Start] --> B[Finish]\n", encoding="utf-8")
-    httpd, state = server.start(file, port=a.port)
-    url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    browser = _app_browser()
-    profile = Path.home() / ".clearflow" / "window"
-    profile.mkdir(parents=True, exist_ok=True)
-    if browser and not a.browser_tab:
-        subprocess.Popen(browser + [f"--app={url}", f"--user-data-dir={profile}", "--window-size=1440,900", "--no-first-run", "--no-default-browser-check"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    else:
-        webbrowser.open(url)
-    print(f"Clearflow is running at {url}  (close the window to stop)")
-    # Stop when the editor window has been closed for a while.
-    started = time.time()
-    try:
-        while True:
-            time.sleep(2)
-            last = state.last_ping
-            if last is None and time.time() - started > 120:
-                break
-            if last is not None and time.time() - last > 20:
-                break
-    except KeyboardInterrupt:
-        pass
-    httpd.shutdown()
-    return 0
+    return desktop.run(a.file, debug=a.debug)
 
 
 def main(argv=None) -> int:
@@ -203,8 +153,7 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("edit", help="open the editor")
     p.add_argument("file", nargs="?")
-    p.add_argument("--port", type=int, default=0)
-    p.add_argument("--browser-tab", action="store_true", help="open in a normal browser tab instead of an app window")
+    p.add_argument("--debug", action="store_true", help="allow the web inspector")
     p.set_defaults(fn=cmd_edit)
 
     a = ap.parse_args(argv)

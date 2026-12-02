@@ -26,6 +26,8 @@ def add_tree(z: zipfile.ZipFile, src: Path, arc: str, skip=lambda p: False):
 
 
 def pack(platform: str):
+    from clearflow.desktop import ensure_bundle
+    ensure_bundle()  # the editor's one-file script, so first start needs no write
     out = DIST / f"Clearflow-{platform}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         add_tree(z, ROOT / "app", "Clearflow/app")
@@ -35,6 +37,7 @@ def pack(platform: str):
         if platform == "windows":
             z.write(ROOT / "windows" / "install.ps1", "Clearflow/install.ps1")
             z.write(ROOT / "windows" / "Install Clearflow.cmd", "Clearflow/Install Clearflow.cmd")
+            z.write(ROOT / "windows" / "src" / "Launcher.cs", "Clearflow/src/Launcher.cs")
         else:
             info = zipfile.ZipInfo("Clearflow/install.sh")
             info.external_attr = 0o755 << 16

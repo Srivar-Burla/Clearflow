@@ -40,12 +40,12 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *)
   echo "Added ~/.local/bin to your PATH in ~/.zprofile (open a new terminal to use 'clearflow')." ;;
 esac
 
-# Clearflow.app (opens the editor)
+# Clearflow.app: opens the editor in its own window (WebKit, through pywebview)
 APP="$TARGET/Clearflow.app"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cat > "$APP/Contents/MacOS/Clearflow" <<EOS
 #!/bin/bash
-exec "$TARGET/.venv/bin/python" "$TARGET/app/launch.pyw" edit "\$@"
+cd "$TARGET/app" && exec "$TARGET/.venv/bin/python" "$TARGET/app/launch.pyw" edit "\$@"
 EOS
 chmod +x "$APP/Contents/MacOS/Clearflow"
 cat > "$APP/Contents/Info.plist" <<'EOS'
@@ -58,9 +58,8 @@ cat > "$APP/Contents/Info.plist" <<'EOS'
   <key>CFBundleIconFile</key><string>Clearflow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleTypeName</key><string>Mermaid diagram</string>
-    <key>CFBundleTypeRole</key><string>Editor</string>
-  </dict></array>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 EOS
 PNG="$TARGET/app/clearflow/static/icon-512.png"
@@ -70,6 +69,7 @@ if [ -f "$PNG" ] && command -v iconutil >/dev/null; then
   for s in 16 32 128 256; do cp "$SET/icon_$((s*2))x$((s*2)).png" "$SET/icon_${s}x${s}@2x.png"; done
   iconutil -c icns "$SET" -o "$APP/Contents/Resources/Clearflow.icns" || true
 fi
+xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 codesign --force --deep --sign - "$APP" 2>/dev/null || true
 
 # Check rendering works, then open the editor

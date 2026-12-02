@@ -1,9 +1,9 @@
-"""Local web server for the Clearflow editor and the headless renderer. Listens on 127.0.0.1 only."""
+"""Short-lived local server for headless rendering from the command line (render/check).
+Listens on 127.0.0.1 only and stops when the command finishes. The desktop app does not use it."""
 from __future__ import annotations
 
 import json
 import mimetypes
-import secrets
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,8 +20,6 @@ mimetypes.add_type("font/woff2", ".woff2")
 class State:
     def __init__(self, file: Path | None = None):
         self.file = file
-        self.token = secrets.token_urlsafe(16)
-        self.last_ping = None
 
 
 def make_handler(state: State):
@@ -66,15 +64,6 @@ def make_handler(state: State):
                 return self._json(icons.resolve_many(names))
             if url.path == "/api/icon-search":
                 return self._json(icons.search(q.get("q", [""])[0]))
-            if url.path == "/api/file":
-                if not state.file:
-                    return self._json({"path": None, "text": None})
-                text = state.file.read_text(encoding="utf-8") if state.file.exists() else ""
-                return self._json({"path": str(state.file), "name": state.file.name, "text": text, "token": state.token})
-            if url.path == "/api/ping":
-                import time
-                state.last_ping = time.time()
-                return self._json({"ok": True})
             if url.path == "/api/version":
                 return self._json({"version": __version__})
             path = url.path.lstrip("/") or "index.html"
@@ -83,36 +72,6 @@ def make_handler(state: State):
                 return self._send(404, b"Not found", "text/plain")
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
             return self._send(200, target.read_bytes(), ctype)
-
-        def do_POST(self):
-            if not self._same_origin():
-                return self._send(403, b"Forbidden", "text/plain")
-            url = urlparse(self.path)
-            length = int(self.headers.get("Content-Length", "0") or 0)
-            if length > 20_000_000:
-                return self._json({"error": "Too large"}, 413)
-            body = json.loads(self.rfile.read(length) or b"{}")
-            if url.path == "/api/save":
-                if body.get("token") != state.token or not state.file:
-                    return self._json({"error": "No file is open from disk. Use Download instead."}, 400)
-                state.file.write_text(body.get("text", ""), encoding="utf-8")
-                return self._json({"ok": True, "path": str(state.file)})
-            if url.path == "/api/save-beside":
-                # Writes an export (svg/png) next to the open file.
-                if body.get("token") != state.token or not state.file:
-                    return self._json({"error": "No file is open from disk."}, 400)
-                ext = body.get("ext")
-                if ext not in ("svg", "png"):
-                    return self._json({"error": "Bad type"}, 400)
-                out = state.file.with_suffix("." + ext)
-                data = body.get("data", "")
-                if ext == "png":
-                    import base64
-                    out.write_bytes(base64.b64decode(data.split(",", 1)[-1]))
-                else:
-                    out.write_text(data, encoding="utf-8")
-                return self._json({"ok": True, "path": str(out)})
-            return self._json({"error": "Not found"}, 404)
 
     return Handler
 

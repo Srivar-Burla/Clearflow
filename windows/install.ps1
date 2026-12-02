@@ -37,7 +37,7 @@ foreach ($f in @("README.md", "LICENSE")) { Copy-Item -Force (Join-Path $here $f
 $ex = Join-Path (Split-Path -Parent $here) "examples"; if (-not (Test-Path $ex)) { $ex = Join-Path $here "examples" }
 if (Test-Path $ex) { $exOut = Join-Path $Target "examples"; New-Item -ItemType Directory -Force -Path $exOut | Out-Null; Copy-Item -Recurse -Force "$ex\*" $exOut }
 
-# 3. Private Python environment with Playwright (it drives Microsoft Edge to render images)
+# 3. Private Python environment: pywebview (the app window, using Edge WebView2) and Playwright (CLI rendering)
 $venv = Join-Path $Target ".venv"
 if (-not (Test-Path (Join-Path $venv "Scripts\python.exe"))) {
   & $pyExe @pyArgs -m venv $venv
@@ -59,21 +59,30 @@ if (-not ($userPath -split ";" | Where-Object { $_ -eq $bin })) {
   Write-Host "Added $bin to your PATH (open a new terminal to use 'clearflow')."
 }
 
-# 5. Shortcuts: Start menu, Desktop and the install folder
+# 5. Clearflow.exe (a small launcher built with the C# compiler that ships in Windows),
+#    then shortcuts in the Start menu, on the Desktop and in the install folder
 $icon = Join-Path $appDir "clearflow\static\icon.ico"
-$launch = Join-Path $appDir "launch.pyw"
+$exe = Join-Path $Target "Clearflow.exe"
+$cs = Join-Path $here "src\Launcher.cs"
+$csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+Get-Process -Name "Clearflow" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+& $csc /nologo /target:winexe /optimize "/out:$exe" "/win32icon:$icon" /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll $cs
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw "Building Clearflow.exe failed." }
+New-Item -ItemType Directory -Force -Path (Join-Path $Target "src") | Out-Null
+Copy-Item -Force $cs (Join-Path $Target "src\Launcher.cs")
 $shell = New-Object -ComObject WScript.Shell
 $places = @(
   (Join-Path ([Environment]::GetFolderPath("Programs")) "Clearflow.lnk"),
-  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Clearflow.lnk"),
-  (Join-Path $Target "Clearflow.lnk")
+  (Join-Path ([Environment]::GetFolderPath("Desktop")) "Clearflow.lnk")
 )
+Remove-Item -Force (Join-Path $Target "Clearflow.lnk") -ErrorAction SilentlyContinue
 foreach ($lnkPath in $places) {
   $lnk = $shell.CreateShortcut($lnkPath)
-  $lnk.TargetPath = $vpyw
-  $lnk.Arguments = "`"$launch`" edit"
-  $lnk.WorkingDirectory = $appDir
-  $lnk.IconLocation = $icon
+  $lnk.TargetPath = $exe
+  $lnk.Arguments = ""
+  $lnk.WorkingDirectory = $Target
+  $lnk.IconLocation = "$exe,0"
   $lnk.Description = "Readable diagrams from Mermaid"
   $lnk.Save()
 }
@@ -88,7 +97,7 @@ New-Item -Force -Path "$cls\Clearflow.Diagram\DefaultIcon" | Out-Null
 Set-ItemProperty -Path "$cls\Clearflow.Diagram" -Name "(default)" -Value "Mermaid diagram"
 Set-ItemProperty -Path "$cls\Clearflow.Diagram\DefaultIcon" -Name "(default)" -Value $icon
 New-Item -Force -Path "$cls\Clearflow.Diagram\shell\open\command" | Out-Null
-Set-ItemProperty -Path "$cls\Clearflow.Diagram\shell\open\command" -Name "(default)" -Value "`"$vpyw`" `"$launch`" edit `"%1`""
+Set-ItemProperty -Path "$cls\Clearflow.Diagram\shell\open\command" -Name "(default)" -Value "`"$exe`" `"%1`""
 
 # 7. Check rendering works, then open the editor
 $env:PYTHONPATH = $appDir
@@ -97,6 +106,6 @@ if (Test-Path $demo) {
   & $vpy -m clearflow render $demo -o (Join-Path $Target "examples\checkout.png")
   if ($LASTEXITCODE -ne 0) { Write-Host "Rendering test failed. The editor still works; see README for help." -ForegroundColor Yellow }
 }
-Start-Process -FilePath $vpyw -ArgumentList "`"$launch`" edit" -WorkingDirectory $appDir
+Start-Process -FilePath $exe -WorkingDirectory $Target
 Write-Host ""
 Write-Host "Done. Clearflow is opening. Find it later in the Start menu or on your Desktop." -ForegroundColor Green

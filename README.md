@@ -11,8 +11,8 @@ hard to read. Nothing leaves your computer.
 
 ## What you get
 
-- **Editor** (`Clearflow` in the Start menu, or `Clearflow.app` on Mac): type Mermaid on the
-  left, see the drawing on the right as you type. Pick a theme, layout, line style and spacing;
+- **Desktop editor** (`Clearflow.exe` / the Start menu on Windows, `Clearflow.app` on Mac): a
+  native app window, with no browser and no local server. Type Mermaid on the left, see the drawing on the right as you type. Pick a theme, layout, line style and spacing;
   search 4,000+ icons; export PNG or SVG, or copy the image. Opens and saves `.mmd` files.
 - **Command line**: `clearflow render`, `clearflow check`, `clearflow icons`, `clearflow edit`.
 - **Claude skill** (`skill/clearflow-diagrams`): makes Claude plan diagrams properly and hand you
@@ -24,11 +24,14 @@ hard to read. Nothing leaves your computer.
 
 **Windows**: unzip `Clearflow-windows.zip`, double-click `Install Clearflow.cmd`.
 It installs to `D:\Applications\Tools\Clearflow` (pass another folder to `install.ps1` to change it),
-adds Start menu and Desktop shortcuts, puts `clearflow` on your PATH and opens `.mmd` files with
-Clearflow. Images are rendered with Microsoft Edge, which Windows already has.
+builds `Clearflow.exe` with the C# compiler that ships in Windows, adds Start menu and Desktop
+shortcuts, puts `clearflow` on your PATH and opens `.mmd` files with
+Clearflow. The app window uses Edge WebView2 and command-line images use Microsoft Edge, both of
+which Windows 10 and 11 already have.
 
 **Mac**: unzip `Clearflow-mac.zip`, then in Terminal run `bash install.sh`.
-It installs to `~/Applications/Clearflow`, builds `Clearflow.app` and puts `clearflow` in
+It installs to `~/Applications/Clearflow`, builds `Clearflow.app` (its window uses the WebKit that
+comes with macOS) and puts `clearflow` in
 `~/.local/bin`. Images are rendered with Google Chrome or Microsoft Edge; if you have neither, the
 installer downloads a private Chromium.
 
@@ -81,8 +84,11 @@ unlabelled lines, more lines than the layout can keep apart, and line crossings.
 
 Mermaid's own parser reads the file. For flowcharts, Clearflow measures each box, lays the graph
 out with [ELK](https://eclipse.dev/elk/) (layered, tree, radial or stress), routes lines at right
-angles and draws its own SVG. A small Python server serves the editor on `127.0.0.1`; the command
-line drives Edge or Chrome headlessly through Playwright to produce SVG and PNG files. Everything,
+angles and draws its own SVG. The editor is a native window made with
+[pywebview](https://pywebview.flowrl.com/) (WebView2 on Windows, WebKit on Mac); the page talks to
+Python directly for opening, saving and exporting, with no server or port. The command line starts
+a short-lived server on `127.0.0.1` and drives Edge or Chrome headlessly through Playwright to
+produce SVG and PNG files. Everything,
 including fonts and icons, is bundled.
 
 ```
@@ -90,12 +96,13 @@ app/clearflow/
   static/core/    renderer (clearflow.js), themes, checks
   static/vendor/  Mermaid, ELK
   static/index.html  editor
-  server.py       local server (editor, icons)
+  desktop.py      the app window (pywebview) and its file/export bridge
+  server.py       short-lived local server for command-line rendering
   headless.py     SVG/PNG rendering through Edge/Chrome
   standalone.py   self-contained HTML export
   __main__.py     command line
 skill/            Claude skill
-windows/ mac/     installers
+windows/ mac/     installers (windows/src/Launcher.cs becomes Clearflow.exe)
 ```
 
 Development: `pip install playwright pytest`, then `pytest` and `python tools/build.py` (writes

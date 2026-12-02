@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clearflow</title>
-<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="fonts/fonts.css">
 <link rel="stylesheet" href="linework/tokens.css">
 <link rel="stylesheet" href="linework/bundle.css">
@@ -151,40 +150,63 @@
 <div class="toast" id="toast" role="status"></div>
 <div class="drop" id="drop" hidden>Drop a .mmd or .md file to open it</div>
 
-<script type="module">
-import { ready } from './core/host.js';
-import { EXAMPLES } from './core/examples.js';
-const P = await ready();
+<script src="core/bundle.js"></script>
+<script>
+(async () => {
+const P = window.Clearflow, EXAMPLES = window.ClearflowExamples;
 const $ = id => document.getElementById(id);
 const src = $('src'), gutter = $('gutter'), canvas = $('canvas'), stage = $('stage');
 const DRAFT = 'clearflow.draft';
-let file = { name: 'Untitled.mmd', fromDisk: false, token: null };
+
+// ---------- the desktop bridge (pywebview); a fetch-based stand-in is used only when testing in a browser ----------
+async function bridge() {
+  if (window.pywebview?.api) return window.pywebview.api;
+  const ready = new Promise(r => window.addEventListener('pywebviewready', () => r(window.pywebview.api), { once: true }));
+  const later = new Promise(r => setTimeout(() => r(null), 3000));
+  const api = await Promise.race([ready, later]);
+  if (api) return api;
+  const j = (u, o) => fetch(u, o).then(r => r.json());
+  return {
+    version: async () => (await j('api/version')).version,
+    font_css: async () => '',
+    initial_file: async () => null,
+    open: async () => null,
+    save: async () => ({ cancelled: true }),
+    export: async () => ({ cancelled: true }),
+    icons: async (names) => names.length ? j('api/icons?names=' + encodeURIComponent(names.join(','))) : {},
+    icon_search: async (q) => j('api/icon-search?q=' + encodeURIComponent(q)),
+    show_in_folder: async () => {},
+  };
+}
+const api = await bridge();
+const fontCss = await api.font_css();
+if (fontCss) { const st = document.createElement('style'); st.textContent = fontCss; document.head.append(st); }
+await Promise.all(['400', '500', '600', '700'].map(w => document.fonts.load(`${w} 14px "Hanken Grotesk"`)));
+await document.fonts.ready;
+const iconResolver = names => api.icons(names);
+
+let file = { name: 'Untitled.mmd', path: null };
 let saved = '';
-let last = null;          // last good render
-let fontCss = null;
+let last = null;
 
-// ---------- small helpers ----------
-const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2200); };
+const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2400); };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
-fetch('api/version').then(r => r.json()).then(v => $('ver').textContent = 'v' + v.version).catch(() => {});
-setInterval(() => fetch('api/ping').catch(() => {}), 5000); fetch('api/ping').catch(() => {});
+api.version().then(v => $('ver').textContent = 'v' + v).catch(() => {});
 
-// ---------- directives in the code (style lives in the file) ----------
+// ---------- style lives in the file, as a %% clearflow: line ----------
 const DIR_RE = /^\s*%%\s*clearflow\s*:.*$/im;
+const DEFAULTS = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal' };
 function readStyle(text) { return P.parseDirectives(text).global; }
 function writeStyle(key, value) {
-  const st = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal', ...readStyle(src.value) };
+  const st = { ...DEFAULTS, ...readStyle(src.value) };
   st[key] = value;
-  const defaults = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal' };
-  const parts = Object.entries(st).filter(([k, v]) => k in defaults && v !== defaults[k]).map(([k, v]) => `${k}=${v}`);
+  const parts = Object.entries(st).filter(([k, v]) => k in DEFAULTS && v !== DEFAULTS[k]).map(([k, v]) => `${k}=${v}`);
   const line = parts.length ? `%% clearflow: ${parts.join(' ')}` : '';
   let text = src.value;
   if (DIR_RE.test(text)) text = text.replace(DIR_RE, line).replace(/^\n/, '');
   else if (line) text = line + '\n' + text;
   setText(text, true);
 }
-
-// ---------- style controls ----------
 for (const [k, t] of Object.entries(P.THEMES)) {
   const b = document.createElement('button');
   b.className = 'lw-chip'; b.textContent = t.label; b.dataset.theme = k;
@@ -211,7 +233,6 @@ function updateGutter(errLine) {
   for (let i = 1; i <= n; i++) s += (i === errLine ? `<span class="err">${i}</span>` : i) + '\n';
   gutter.innerHTML = s;
   src.style.height = 'auto'; src.style.height = Math.max(src.scrollHeight, $('editor').clientHeight) + 'px';
-  src.style.width = 'auto';
 }
 function setText(text, keepCursor) {
   const pos = src.selectionStart;
@@ -219,13 +240,16 @@ function setText(text, keepCursor) {
   if (keepCursor) src.selectionStart = src.selectionEnd = Math.min(pos, text.length);
   onEdit();
 }
-function markDirty() { $('fname').classList.toggle('dirty', src.value !== saved); }
+function showName() {
+  $('fname').textContent = file.name; $('fname').title = file.path || '';
+  document.title = 'Clearflow · ' + file.name;
+  $('fname').classList.toggle('dirty', src.value !== saved);
+}
 src.addEventListener('input', onEdit);
 src.addEventListener('keydown', e => {
   if (e.key === 'Tab') {
     e.preventDefault();
-    const s = src.selectionStart, en = src.selectionEnd;
-    src.setRangeText('  ', s, en, 'end'); onEdit();
+    src.setRangeText('  ', src.selectionStart, src.selectionEnd, 'end'); onEdit();
   } else if (e.key === 'Enter') {
     const s = src.selectionStart;
     const lineStart = src.value.lastIndexOf('\n', s - 1) + 1;
@@ -235,8 +259,8 @@ src.addEventListener('keydown', e => {
 });
 let timer = null;
 function onEdit() {
-  updateGutter(); markDirty(); syncControls();
-  store.set(DRAFT, JSON.stringify({ text: src.value, name: file.name }));
+  updateGutter(); showName(); syncControls();
+  store.set(DRAFT, JSON.stringify({ text: src.value, name: file.name, path: file.path }));
   clearTimeout(timer); timer = setTimeout(draw, 220);
 }
 
@@ -248,7 +272,7 @@ async function draw() {
   const text = src.value;
   try {
     if (!text.trim()) { canvas.innerHTML = ''; last = null; showChecks([]); $('err').hidden = true; return; }
-    const res = await P.render(text, {});
+    const res = await P.render(text, { iconResolver });
     if (my !== drawing) return;
     last = { ...res, text };
     const first = !canvas.firstChild;
@@ -300,70 +324,49 @@ stage.addEventListener('pointerup', () => { drag = null; stage.classList.remove(
 new ResizeObserver(() => { if (last) fit(); }).observe(stage);
 
 // ---------- files ----------
-function loadText(text, name, fromDisk = false, token = null) {
-  file = { name: name || 'Untitled.mmd', fromDisk, token };
-  $('fname').textContent = file.name; $('fname').title = name || '';
-  saved = fromDisk ? text : '';
+function loadDoc(doc) {
+  file = { name: doc.name || 'Untitled.mmd', path: doc.path || null };
+  saved = doc.path ? doc.text : '';
   fitNext = true;
-  setText(text);
+  setText(doc.text);
 }
-function extract(text, name) {
-  if (/\.md$|\.markdown$/i.test(name)) {
-    const m = text.match(/```mermaid[^\n]*\n([\s\S]*?)```/);
-    if (m) { toast('Opened the first mermaid block in ' + name); return m[1]; }
-  }
-  return text;
+function confirmDiscard() { return src.value === saved || !src.value.trim() || window.confirm('Discard the changes to ' + file.name + '?'); }
+$('new').onclick = () => { if (!confirmDiscard()) return; loadDoc({ text: 'flowchart LR\n  A[Start] --> B[Finish]\n', name: 'Untitled.mmd' }); };
+$('open').onclick = async () => { if (!confirmDiscard()) return; const d = await api.open(); if (d) loadDoc(d); };
+async function save(saveAs = false) {
+  const r = await api.save(src.value, file.name, saveAs);
+  if (r?.error) return toast(r.error);
+  if (r?.cancelled) return;
+  file = { name: r.name, path: r.path }; saved = src.value; showName(); toast('Saved ' + r.name);
 }
-$('new').onclick = () => { if (src.value !== saved && src.value.trim() && !confirmDiscard()) return; loadText('flowchart LR\n  A[Start] --> B[Finish]\n', 'Untitled.mmd'); };
-function confirmDiscard() { return window.confirm('Discard the changes to ' + file.name + '?'); }
-$('open').onclick = () => $('file').click();
-$('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; loadText(extract(await f.text(), f.name), f.name.replace(/\.(md|markdown|txt)$/i, '.mmd')); e.target.value = ''; };
-async function save() {
-  if (file.fromDisk && file.token) {
-    const r = await fetch('api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: file.token, text: src.value }) });
-    const j = await r.json();
-    if (j.ok) { saved = src.value; markDirty(); toast('Saved ' + file.name); return; }
-    toast(j.error || 'Could not save');
-  }
-  download(new Blob([src.value], { type: 'text/plain' }), file.name.endsWith('.mmd') ? file.name : file.name + '.mmd');
-  saved = src.value; markDirty();
-}
-$('save').onclick = save;
+$('save').onclick = () => save(false);
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); exportAs('png'); }
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && k === 's') { e.preventDefault(); save(e.shiftKey); }
+  if (mod && k === 'o') { e.preventDefault(); $('open').click(); }
+  if (mod && k === 'n') { e.preventDefault(); $('new').click(); }
+  if (mod && k === 'e') { e.preventDefault(); exportAs('png'); }
   if (e.key === 'Escape') $('export-menu').hidden = true;
 });
-function download(blob, name) {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => { e.preventDefault(); $('drop').hidden = false; });
 window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; });
-window.addEventListener('drop', async e => { e.preventDefault(); $('drop').hidden = true; const f = e.dataTransfer.files[0]; if (f) loadText(extract(await f.text(), f.name), f.name.replace(/\.(md|markdown|txt)$/i, '.mmd')); });
+window.addEventListener('drop', async e => {
+  e.preventDefault(); $('drop').hidden = true;
+  const f = e.dataTransfer.files[0]; if (!f || !confirmDiscard()) return;
+  let text = await f.text();
+  if (/\.(md|markdown)$/i.test(f.name)) { const m = text.match(/```mermaid[^\n]*\n([\s\S]*?)```/); if (m) text = m[1]; }
+  loadDoc({ text, name: f.name.replace(/\.(md|markdown|txt)$/i, '.mmd'), path: null });
+});
 
 // ---------- export ----------
-async function embeddedFont() {
-  if (fontCss) return fontCss;
-  const parts = [];
-  for (const w of [400, 500, 600, 700]) {
-    const buf = await (await fetch(`fonts/hanken-grotesk-latin-${w}-normal.woff2`)).arrayBuffer();
-    let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    parts.push(`@font-face{font-family:"Hanken Grotesk";font-weight:${w};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`);
-  }
-  return (fontCss = parts.join(''));
-}
-async function exportSvg() {
-  const res = await P.render(src.value, { embedFont: await embeddedFont() });
-  return res;
-}
+async function exportSvg() { return P.render(src.value, { iconResolver, embedFont: fontCss.split('@font-face').filter(s => s.includes('Hanken')).map(s => '@font-face' + s).join('') }); }
 async function toPng(res, scale = 2) {
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);
   await img.decode();
   const c = document.createElement('canvas'); c.width = Math.ceil(res.width * scale); c.height = Math.ceil(res.height * scale);
   const ctx = c.getContext('2d'); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, res.width, res.height);
-  return new Promise(r => c.toBlob(r, 'image/png'));
+  return c;
 }
 async function exportAs(kind) {
   $('export-menu').hidden = true;
@@ -371,10 +374,12 @@ async function exportAs(kind) {
   try {
     const res = await exportSvg();
     const base = file.name.replace(/\.\w+$/, '');
-    if (kind === 'svg') download(new Blob([res.svg], { type: 'image/svg+xml' }), base + '.svg');
-    if (kind === 'png') download(await toPng(res), base + '.png');
-    if (kind === 'copy-svg') { await navigator.clipboard.writeText(res.svg); toast('SVG code copied'); }
-    if (kind === 'copy-png') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await toPng(res) })]); toast('Image copied'); }
+    let r = null;
+    if (kind === 'svg') r = await api.export('svg', res.svg, base);
+    if (kind === 'png') r = await api.export('png', (await toPng(res)).toDataURL('image/png'), base);
+    if (kind === 'copy-svg') { await navigator.clipboard.writeText(res.svg); return toast('SVG code copied'); }
+    if (kind === 'copy-png') { const c = await toPng(res); const blob = await new Promise(ok => c.toBlob(ok, 'image/png')); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); return toast('Image copied'); }
+    if (r?.error) toast(r.error); else if (r?.name) toast('Saved ' + r.name);
   } catch (e) { toast('Export failed: ' + (e.message || e)); }
 }
 $('export').onclick = e => { e.stopPropagation(); $('export-menu').hidden = !$('export-menu').hidden; };
@@ -383,7 +388,7 @@ for (const b of document.querySelectorAll('[data-ex]')) b.onclick = () => export
 
 // ---------- examples ----------
 for (const [k, ex] of Object.entries(EXAMPLES)) $('examples').add(new Option(ex.title, k));
-$('examples').onchange = e => { const ex = EXAMPLES[e.target.value]; e.target.value = ''; if (!ex) return; if (src.value !== saved && src.value.trim() && !confirmDiscard()) return; loadText(ex.code, ex.file); };
+$('examples').onchange = e => { const ex = EXAMPLES[e.target.value]; e.target.value = ''; if (!ex || !confirmDiscard()) return; loadDoc({ text: ex.code, name: ex.file }); };
 
 // ---------- drawers ----------
 function toggle(btn, panel, other) {
@@ -398,8 +403,8 @@ $('icon-q').addEventListener('input', () => { clearTimeout(iq); iq = setTimeout(
 async function searchIcons() {
   const q = $('icon-q').value.trim(); const grid = $('icon-grid'); grid.innerHTML = '';
   if (!q) return;
-  const names = await (await fetch('api/icon-search?q=' + encodeURIComponent(q))).json();
-  const icons = names.length ? await (await fetch('api/icons?names=' + encodeURIComponent(names.join(',')))).json() : {};
+  const names = await api.icon_search(q);
+  const icons = names.length ? await api.icons(names) : {};
   $('icon-hint').textContent = names.length ? 'Click an icon to copy its name.' : 'No icons match.';
   for (const n of names) {
     const ic = icons[n]; if (!ic) continue;
@@ -412,16 +417,16 @@ async function searchIcons() {
 }
 
 // ---------- start ----------
-let startText = null;
-try {
-  const f = await (await fetch('api/file')).json();
-  if (f.text !== null && f.text !== undefined) { loadText(f.text, f.name, true, f.token); startText = f.text; }
-} catch {}
-if (startText === null) {
+const opened = await api.initial_file().catch(() => null);
+if (opened) loadDoc(opened);
+else {
   let d = null; try { d = JSON.parse(store.get(DRAFT) || 'null'); } catch {}
-  if (d && d.text) loadText(d.text, d.name); else loadText(EXAMPLES.architecture.code, EXAMPLES.architecture.file);
+  if (d && d.text) { file = { name: d.name || 'Untitled.mmd', path: null }; fitNext = true; setText(d.text); }
+  else loadDoc({ text: EXAMPLES.architecture.code, name: EXAMPLES.architecture.file });
 }
 src.focus();
+window.clearflowReady = true;
+})();
 </script>
 </body>
 </html>
