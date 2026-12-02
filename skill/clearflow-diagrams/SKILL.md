@@ -1,6 +1,6 @@
 ---
 name: clearflow-diagrams
-description: Draw diagrams (flowcharts, architecture, pipelines, sequence, ER, state, class) as clean, readable images with Clearflow instead of raw Mermaid. Use whenever a diagram is asked for or would explain something better than prose.
+description: Draw diagrams (flowcharts, architecture, pipelines, sequence, ER, state, class) as clean, readable images with Clearflow instead of raw Mermaid. Use whenever a diagram is asked for or would help.
 ---
 
 # Clearflow diagrams
@@ -59,9 +59,9 @@ writing rules below, because Clearflow extras sit in `%%` comments and are safe 
   `simple-icons:<name>` for other brands. Run `clearflow icons <word>` to look one up.
   Use icons on most boxes of an architecture diagram; skip them on process and decision flows.
 - badge: short tags (runtime, size, version); add a colour with `text:blue|green|amber|red|violet|teal`.
-- status: `ok`, `warn`, `error`, `active`, `pending` — only when health or state matters.
+- status: `ok`, `warn`, `error`, `active`, `pending`, only when health or state matters.
 
-## 4. Render it — use the first route that works
+## 4. Render it: use the first route that works
 
 **A. The `clearflow` command is installed** (check with `command -v clearflow`, or `where clearflow` on Windows):
 
