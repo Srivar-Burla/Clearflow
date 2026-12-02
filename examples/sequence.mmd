@@ -1,0 +1,9 @@
+sequenceDiagram
+  autonumber
+  participant App
+  participant Auth
+  participant API
+  App->>Auth: Sign in
+  Auth-->>App: Token
+  App->>API: GET /me (Bearer token)
+  API-->>App: 200 OK

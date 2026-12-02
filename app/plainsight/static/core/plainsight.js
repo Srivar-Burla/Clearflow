@@ -1,0 +1,681 @@
+// Plainsight core: turns Mermaid text into a clean, readable SVG.
+// Flowcharts are laid out with ELK and drawn by Plainsight itself (cards with icons, subtitles,
+// badges and status). Every other Mermaid diagram type is drawn by Mermaid with a Plainsight theme.
+// Needs the globals `mermaid` (vendor/mermaid.min.js) and `ELK` (vendor/elk.bundled.js).
+
+import { THEMES, TONES, STATUS_TONE, mermaidThemeVariables } from './themes.js';
+import { lintSource, lintLayout } from './lint.js';
+
+export { THEMES };
+export const LAYOUTS = {
+  layered: 'Layered (flow)',
+  tree: 'Tree',
+  radial: 'Radial',
+  organic: 'Organic',
+};
+export const CURVES = { rounded: 'Right angles', smooth: 'Smooth', straight: 'Straight' };
+export const VERSION = '0.1.0';
+
+let elk = null;
+let mermaidReady = false;
+let uid = 0;
+
+function ensureEngines() {
+  if (!globalThis.mermaid) throw new Error('Mermaid is not loaded.');
+  if (!globalThis.ELK) throw new Error('ELK is not loaded.');
+  if (!elk) elk = new globalThis.ELK();
+  if (!mermaidReady) {
+    globalThis.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
+    mermaidReady = true;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Directives. Plainsight extras live in Mermaid comments, so the same file still renders anywhere
+// Mermaid does (GitHub, docs sites) and just looks plainer there.
+//   %% plainsight: theme=ink layout=tree curve=smooth spacing=roomy
+//   %% API: icon=lucide:server sub="Python 3.12" badge=256MB badge="v2:blue" status=ok
+// ---------------------------------------------------------------------------------------------
+const DIRECTIVE = /^\s*%%\s*(?:ps|plainsight)?\s*([A-Za-z0-9_.\-]+)?\s*:\s*(.*)$/;
+const KV = /([A-Za-z_][\w-]*)\s*=\s*("([^"]*)"|'([^']*)'|[^\s]+)/g;
+
+export function parseDirectives(text) {
+  const global = {};
+  const nodes = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*%%\s*(.*)$/);
+    if (!m || m[1].startsWith('{')) continue;
+    const body = m[1];
+    let target = null;
+    let rest = null;
+    const g = body.match(/^(?:plainsight|ps)\s*:\s*(.*)$/i);
+    if (g) rest = g[1];
+    else {
+      const n = body.match(/^([A-Za-z0-9_\-]+)\s*:\s*(.*)$/);
+      if (!n || !/=/.test(n[2])) continue;
+      target = n[1];
+      rest = n[2];
+    }
+    const kv = {};
+    for (const p of rest.matchAll(KV)) {
+      const key = p[1].toLowerCase();
+      const val = p[3] ?? p[4] ?? p[2];
+      if (key === 'badge') (kv.badges ||= []).push(val);
+      else kv[key] = val;
+    }
+    if (target) nodes[target] = Object.assign(nodes[target] || {}, kv, kv.badges ? { badges: [...(nodes[target]?.badges || []), ...kv.badges] } : {});
+    else Object.assign(global, kv);
+  }
+  return { global, nodes };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Text helpers
+// ---------------------------------------------------------------------------------------------
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
+function decode(s) {
+  return s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) => {
+    if (e[0] === '#') return String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
+    return ENT[e] ?? m;
+  });
+}
+export function esc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+// A Mermaid label becomes a title line plus optional subtitle lines.
+function splitLabel(raw) {
+  let s = String(raw ?? '');
+  s = s.replace(/^`|`$/g, '');
+  s = s.replace(/fa:fa-[\w-]+\s*/g, '');
+  const lines = s.split(/<br\s*\/?>|\\n|\n/i).map(l => decode(l.replace(/<[^>]+>/g, '')).replace(/\*\*|__/g, '').replace(/^\s*[*_]|[*_]\s*$/g, '').trim()).filter(Boolean);
+  return { title: lines[0] || '', sub: lines.slice(1) };
+}
+
+let measureCtx = null;
+function textWidth(text, size, weight) {
+  if (!measureCtx) measureCtx = (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')).getContext('2d');
+  measureCtx.font = `${weight} ${size}px "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif`;
+  return measureCtx.measureText(text).width;
+}
+function wrap(text, size, weight, max) {
+  const words = text.split(/\s+/);
+  const out = [];
+  let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (line && textWidth(t, size, weight) > max) { out.push(line); line = w; }
+    else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Icons. The host passes iconResolver(names[]) -> { "pack:name": { body, width, height } }.
+// ---------------------------------------------------------------------------------------------
+async function defaultIconResolver(names) {
+  if (!names.length || typeof fetch === 'undefined') return {};
+  try {
+    const r = await fetch('api/icons?names=' + encodeURIComponent(names.join(',')));
+    return r.ok ? await r.json() : {};
+  } catch { return {}; }
+}
+// Brand logos drawn in near-black vanish on dark themes; repaint those in the theme's icon colour.
+function lightenDarkIcon(icon) {
+  const cols = [...icon.body.matchAll(/(?:fill|stroke)="(#[0-9a-fA-F]{3,6})"/g)].map(m => m[1]);
+  if (!cols.length) return icon;
+  const lum = h => { if (h.length === 4) h = '#' + [...h.slice(1)].map(c => c + c).join(''); const n = parseInt(h.slice(1), 16); return (0.2126 * (n >> 16) + 0.7152 * (n >> 8 & 255) + 0.0722 * (n & 255)) / 255; };
+  if (cols.every(c => lum(c) < 0.25)) return { ...icon, body: icon.body.replace(/(fill|stroke)="#[0-9a-fA-F]{3,6}"/g, '$1="currentColor"') };
+  return icon;
+}
+function iconSvg(icon, x, y, size, color) {
+  if (!icon) return '';
+  const w = icon.width || 24, h = icon.height || 24;
+  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="${icon.left || 0} ${icon.top || 0} ${w} ${h}" color="${color}" style="color:${color}">${icon.body}</svg>`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Node model
+// ---------------------------------------------------------------------------------------------
+const TITLE = { size: 14, weight: 600, lh: 19 };
+const SUB = { size: 12, weight: 400, lh: 16 };
+const BADGE = { size: 11, weight: 500, h: 18, padX: 7, gap: 5 };
+const MAX_TEXT = 220;
+
+function shapeKind(shape) {
+  switch (shape) {
+    case 'diamond': case 'question': case 'diam': return 'diamond';
+    case 'cylinder': case 'cyl': case 'database': case 'db': case 'h-cyl': case 'lin-cyl': return 'cylinder';
+    case 'circle': case 'circ': case 'doublecircle': case 'dbl-circ': case 'sm-circ': case 'small-circle': case 'fr-circ': case 'f-circ': return 'circle';
+    case 'stadium': case 'pill': case 'terminal': return 'stadium';
+    case 'hexagon': case 'hex': case 'prepare': return 'hexagon';
+    case 'subroutine': case 'subproc': case 'fr-rect': return 'subroutine';
+    case 'lean_right': case 'lean-r': case 'lean_left': case 'lean-l': case 'trapezoid': case 'trap-b': case 'inv_trapezoid': case 'trap-t': return 'slant';
+    case 'odd': case 'flag': return 'flag';
+    case 'doc': case 'document': return 'document';
+    default: return 'card';
+  }
+}
+
+function measureNode(n, theme, iconMap) {
+  const kind = shapeKind(n.shape);
+  const hasIcon = !!(n.icon && iconMap[n.icon]);
+  const bigIcon = hasIcon && (n.iconStyle === 'large' || (!n.title && !n.sub.length));
+  const iconSize = bigIcon ? 32 : 18;
+  const titleLines = n.title ? wrap(n.title, TITLE.size, TITLE.weight, MAX_TEXT) : [];
+  const subLines = n.sub.flatMap(s => wrap(s, SUB.size, SUB.weight, MAX_TEXT));
+  let textW = 0;
+  for (const l of titleLines) textW = Math.max(textW, textWidth(l, TITLE.size, TITLE.weight));
+  for (const l of subLines) textW = Math.max(textW, textWidth(l, SUB.size, SUB.weight));
+  const badges = (n.badges || []).map(b => {
+    const [text, tone] = b.split(':');
+    return { text, tone, w: textWidth(text, BADGE.size, BADGE.weight) + BADGE.padX * 2 };
+  });
+  const badgesW = badges.reduce((a, b) => a + b.w, 0) + Math.max(0, badges.length - 1) * BADGE.gap;
+  let textH = titleLines.length * TITLE.lh + (subLines.length ? 3 + subLines.length * SUB.lh : 0);
+  const iconInline = hasIcon && !bigIcon;
+  let contentW = Math.max(textW + (iconInline ? iconSize + 9 : 0), badgesW);
+  let contentH = Math.max(textH, iconInline ? iconSize : 0) + (badges.length ? 8 + BADGE.h : 0);
+  if (bigIcon) {
+    contentW = Math.max(contentW, iconSize);
+    contentH += iconSize + (textH ? 8 : 0);
+  }
+  if (n.status) contentW += 12;
+  let padX = 14, padY = 11;
+  let w = Math.ceil(contentW + padX * 2);
+  let h = Math.ceil(contentH + padY * 2);
+  if (kind === 'diamond') { w = Math.ceil(contentW * 1.45 + 36); h = Math.ceil(contentH * 1.6 + 30); }
+  else if (kind === 'circle') { const d = Math.ceil(Math.max(contentW, contentH) + 28); w = h = d; }
+  else if (kind === 'hexagon' || kind === 'slant' || kind === 'flag') w += 26;
+  else if (kind === 'stadium') w += Math.round(h / 2);
+  else if (kind === 'cylinder') h += 14;
+  else if (kind === 'subroutine') w += 14;
+  else if (kind === 'document') h += 8;
+  w = Math.max(w, kind === 'circle' ? 48 : 64);
+  Object.assign(n, { kind, titleLines, subLines, badgesM: badges, w, h, iconSize, iconInline, bigIcon, textW, textH, contentW, contentH, hasIcon });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layout with ELK
+// ---------------------------------------------------------------------------------------------
+const ELK_DIR = { TB: 'DOWN', TD: 'DOWN', BT: 'UP', LR: 'RIGHT', RL: 'LEFT' };
+const SPACING = { compact: [26, 40], normal: [40, 58], roomy: [56, 80] };
+
+function elkOptions(opts, dir) {
+  const [nn, layers] = SPACING[opts.spacing] || SPACING.normal;
+  const base = {
+    'elk.spacing.nodeNode': String(nn),
+    'elk.spacing.edgeNode': '18',
+    'elk.spacing.edgeEdge': '12',
+    'elk.spacing.edgeLabel': '6',
+    'elk.spacing.labelNode': '6',
+    'elk.padding': '[top=16,left=16,bottom=16,right=16]',
+  };
+  switch (opts.layout) {
+    case 'tree':
+      return { ...base, 'elk.algorithm': 'mrtree', 'elk.direction': ELK_DIR[dir] || 'DOWN', 'elk.mrtree.weighting': 'CONSTRAINT', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN' };
+    case 'radial':
+      return { ...base, 'elk.algorithm': 'radial', 'elk.radial.compactor': 'WEDGE_COMPACTION', 'elk.spacing.nodeNode': String(nn + 10) };
+    case 'organic':
+      return { ...base, 'elk.algorithm': 'stress', 'elk.stress.desiredEdgeLength': String(layers * 2.2) };
+    default:
+      return {
+        ...base,
+        'elk.algorithm': 'layered',
+        'elk.direction': ELK_DIR[dir] || 'DOWN',
+        'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
+        'elk.layered.spacing.nodeNodeBetweenLayers': String(layers),
+        'elk.layered.spacing.edgeNodeBetweenLayers': '18',
+        'elk.layered.spacing.edgeEdgeBetweenLayers': '12',
+        'elk.edgeRouting': opts.curve === 'straight' ? 'POLYLINE' : 'ORTHOGONAL',
+        'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
+        'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
+        'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
+        'elk.layered.mergeEdges': 'false',
+        'elk.layered.thoroughness': '20',
+        'elk.layered.unnecessaryBendpoints': 'false',
+        'elk.layered.edgeLabels.sideSelection': 'SMART_DOWN',
+        'elk.edgeLabels.inline': 'true',
+      };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------------------------
+function r(v) { return Math.round(v * 10) / 10; }
+
+function roundedPath(pts, radius) {
+  if (pts.length < 2) return '';
+  let d = `M${r(pts[0].x)},${r(pts[0].y)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1], p1 = pts[i], p2 = pts[i + 1];
+    const d1 = Math.hypot(p1.x - p0.x, p1.y - p0.y), d2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const rr = Math.min(radius, d1 / 2, d2 / 2);
+    if (rr < 0.5) { d += ` L${r(p1.x)},${r(p1.y)}`; continue; }
+    const a = { x: p1.x - (p1.x - p0.x) / d1 * rr, y: p1.y - (p1.y - p0.y) / d1 * rr };
+    const b = { x: p1.x + (p2.x - p1.x) / d2 * rr, y: p1.y + (p2.y - p1.y) / d2 * rr };
+    d += ` L${r(a.x)},${r(a.y)} Q${r(p1.x)},${r(p1.y)} ${r(b.x)},${r(b.y)}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L${r(last.x)},${r(last.y)}`;
+}
+function smoothPath(pts) {
+  if (pts.length < 3) return roundedPath(pts, 0);
+  let d = `M${r(pts[0].x)},${r(pts[0].y)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const c1 = { x: p1.x + (p2.x - p0.x) / 6, y: p1.y + (p2.y - p0.y) / 6 };
+    const c2 = { x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6 };
+    d += ` C${r(c1.x)},${r(c1.y)} ${r(c2.x)},${r(c2.y)} ${r(p2.x)},${r(p2.y)}`;
+  }
+  return d;
+}
+
+// Where the straight line from a node's centre towards `toward` leaves the node's shape.
+function clipToShape(n, toward) {
+  const cx = n.ax + n.w / 2, cy = n.ay + n.h / 2;
+  const dx = toward.x - cx, dy = toward.y - cy;
+  if (!dx && !dy) return { x: cx, y: cy };
+  if (n.kind === 'circle') { const rad = n.w / 2, len = Math.hypot(dx, dy); return { x: cx + dx / len * rad, y: cy + dy / len * rad }; }
+  if (n.kind === 'diamond') { const t = 1 / (Math.abs(dx) / (n.w / 2) + Math.abs(dy) / (n.h / 2)); return { x: cx + dx * t, y: cy + dy * t }; }
+  const t = Math.min(Math.abs((n.w / 2) / (dx || 1e-9)), Math.abs((n.h / 2) / (dy || 1e-9)));
+  return { x: cx + dx * t, y: cy + dy * t };
+}
+
+// Slide an edge end along its first segment until it touches a non-rectangular outline,
+// so right-angle routes stay straight instead of turning diagonal.
+function snapToOutline(n, end, next) {
+  const cx = n.ax + n.w / 2, cy = n.ay + n.h / 2, a = n.w / 2, b = n.h / 2;
+  const vertical = Math.abs(next.x - end.x) < Math.abs(next.y - end.y);
+  if (vertical) {
+    const dx = Math.min(Math.abs(end.x - cx), a * 0.92);
+    let off;
+    if (n.kind === 'diamond') off = b * (1 - dx / a);
+    else if (n.kind === 'circle') off = Math.sqrt(Math.max(0, a * a - dx * dx));
+    else return end;
+    const x = cx + Math.sign(end.x - cx) * dx;
+    const y = cy + Math.sign(end.y - cy || (next.y - cy)) * off;
+    return { x, y };
+  }
+  const dy = Math.min(Math.abs(end.y - cy), b * 0.92);
+  let off;
+  if (n.kind === 'diamond') off = a * (1 - dy / b);
+  else if (n.kind === 'circle') off = Math.sqrt(Math.max(0, a * a - dy * dy));
+  else if (n.kind === 'hexagon') off = a - 13 * (dy / b);
+  else return end;
+  return { x: cx + Math.sign(end.x - cx || (next.x - cx)) * off, y: cy + Math.sign(end.y - cy) * dy };
+}
+
+function shapePath(n, theme) {
+  const { ax: x, ay: y, w, h } = n;
+  const rad = Math.min(theme.radius, h / 2);
+  switch (n.kind) {
+    case 'diamond': return `<path d="M${x + w / 2},${y} L${x + w},${y + h / 2} L${x + w / 2},${y + h} L${x},${y + h / 2} Z"/>`;
+    case 'circle': return `<circle cx="${x + w / 2}" cy="${y + h / 2}" r="${w / 2}"/>`;
+    case 'stadium': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}"/>`;
+    case 'hexagon': { const k = 13; return `<path d="M${x + k},${y} L${x + w - k},${y} L${x + w},${y + h / 2} L${x + w - k},${y + h} L${x + k},${y + h} L${x},${y + h / 2} Z" stroke-linejoin="round"/>`; }
+    case 'slant': { const k = 13; return `<path d="M${x + k},${y} L${x + w},${y} L${x + w - k},${y + h} L${x},${y + h} Z" stroke-linejoin="round"/>`; }
+    case 'flag': { const k = 13; return `<path d="M${x},${y} L${x + w},${y} L${x + w - k},${y + h / 2} L${x + w},${y + h} L${x},${y + h} Z" stroke-linejoin="round"/>`; }
+    case 'cylinder': { const e = 7; return `<path d="M${x},${y + e} A${w / 2},${e} 0 0 1 ${x + w},${y + e} L${x + w},${y + h - e} A${w / 2},${e} 0 0 1 ${x},${y + h - e} Z"/><path d="M${x},${y + e} A${w / 2},${e} 0 0 0 ${x + w},${y + e}" fill="none"/>`; }
+    case 'document': { const e = 8; return `<path d="M${x + rad},${y} L${x + w - rad},${y} Q${x + w},${y} ${x + w},${y + rad} L${x + w},${y + h - e} C${x + w * 0.75},${y + h - 2 * e} ${x + w * 0.25},${y + h + e} ${x},${y + h - e} L${x},${y + rad} Q${x},${y} ${x + rad},${y} Z"/>`; }
+    case 'subroutine': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.min(rad, 4)}"/><path d="M${x + 7},${y} V${y + h} M${x + w - 7},${y} V${y + h}" fill="none"/>`;
+    default: return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}"/>`;
+  }
+}
+
+function styleOf(n) {
+  // Honour Mermaid `style` / `classDef` fill, stroke and color so authors keep control.
+  const out = {};
+  for (const s of n.styles) {
+    const [k, v] = s.split(':').map(x => x && x.trim());
+    if (!v) continue;
+    if (k === 'fill') out.fill = v;
+    else if (k === 'stroke') out.stroke = v;
+    else if (k === 'color') out.color = v;
+    else if (k === 'stroke-width') out.strokeWidth = v;
+    else if (k === 'stroke-dasharray') out.dash = v;
+  }
+  return out;
+}
+
+function drawNode(n, theme, tones, iconMap) {
+  const st = styleOf(n);
+  const fill = st.fill || n.groupTint?.nodeFill || theme.nodeFill;
+  const stroke = st.stroke || theme.nodeStroke;
+  const color = st.color || theme.text;
+  const filter = theme.shadow && n.kind !== 'circle' ? ' filter="url(#ps-shadow)"' : '';
+  let s = `<g class="ps-node" data-id="${esc(n.id)}"><g fill="${fill}" stroke="${stroke}" stroke-width="${st.strokeWidth || 1}"${st.dash ? ` stroke-dasharray="${st.dash}"` : ''}${filter}>${shapePath(n, theme)}</g>`;
+  const cx = n.ax + n.w / 2;
+  let top = n.ay + (n.h - n.contentH) / 2 + (n.kind === 'cylinder' ? 6 : 0) - (n.kind === 'document' ? 3 : 0);
+  const centred = n.kind !== 'card' && n.kind !== 'subroutine' && n.kind !== 'cylinder' && n.kind !== 'document' || n.bigIcon;
+  const iconColor = st.color || theme.iconColor;
+  if (n.bigIcon) {
+    s += iconSvg(iconMap[n.icon], cx - n.iconSize / 2, top, n.iconSize, iconColor);
+    top += n.iconSize + (n.textH ? 8 : 0);
+  }
+  // Text block: inline icon on the left of the title, text left-aligned inside cards, centred elsewhere.
+  const blockW = n.textW + (n.iconInline ? n.iconSize + 9 : 0);
+  let left = centred ? cx - blockW / 2 : n.ax + (n.w - n.contentW - (n.status ? 12 : 0)) / 2 + (n.kind === 'subroutine' ? 0 : 0);
+  if (!centred) left = n.ax + 14 + (n.kind === 'subroutine' ? 7 : 0);
+  if (n.iconInline) {
+    const iconY = top + (Math.min(n.textH, TITLE.lh * n.titleLines.length + (n.subLines.length ? SUB.lh + 3 : 0)) - n.iconSize) / 2;
+    s += iconSvg(iconMap[n.icon], left, n.subLines.length ? top + 1 : iconY, n.iconSize, iconColor);
+    left += n.iconSize + 9;
+  }
+  const anchor = centred && !n.iconInline ? 'middle' : 'start';
+  const tx = anchor === 'middle' ? cx : left;
+  let y = top;
+  for (const l of n.titleLines) { y += TITLE.lh; s += `<text x="${r(tx)}" y="${r(y - 5)}" text-anchor="${anchor}" font-size="${TITLE.size}" font-weight="${TITLE.weight}" fill="${color}">${esc(l)}</text>`; }
+  if (n.subLines.length) y += 3;
+  for (const l of n.subLines) { y += SUB.lh; s += `<text x="${r(tx)}" y="${r(y - 4)}" text-anchor="${anchor}" font-size="${SUB.size}" font-weight="${SUB.weight}" fill="${st.color || theme.muted}">${esc(l)}</text>`; }
+  if (n.badgesM.length) {
+    y += 8;
+    const total = n.badgesM.reduce((a, b) => a + b.w, 0) + (n.badgesM.length - 1) * BADGE.gap;
+    let bx = centred ? cx - total / 2 : n.ax + 14 + (n.kind === 'subroutine' ? 7 : 0);
+    for (const b of n.badgesM) {
+      const tone = b.tone && tones[b.tone];
+      const bf = tone ? tone + (theme.dark ? '33' : '1a') : theme.badge.fill;
+      const bt = tone || theme.badge.text;
+      s += `<rect x="${r(bx)}" y="${r(y)}" width="${r(b.w)}" height="${BADGE.h}" rx="${BADGE.h / 2}" fill="${bf}"${theme.badge.stroke ? ` stroke="${theme.badge.stroke}" stroke-width="0.8"` : ''}/>`;
+      s += `<text x="${r(bx + b.w / 2)}" y="${r(y + 12.6)}" text-anchor="middle" font-size="${BADGE.size}" font-weight="${BADGE.weight}" fill="${bt}">${esc(b.text)}</text>`;
+      bx += b.w + BADGE.gap;
+    }
+  }
+  if (n.status) {
+    const tone = tones[STATUS_TONE[n.status.toLowerCase()] || n.status] || tones.grey;
+    const sx = n.kind === 'card' || n.kind === 'subroutine' ? n.ax + n.w - 11 : cx + n.w / 2 - 12;
+    const sy = n.kind === 'card' || n.kind === 'subroutine' ? n.ay + 11 : n.ay + 12;
+    s += `<circle cx="${sx}" cy="${sy}" r="6" fill="${tone}" opacity="0.18"/><circle cx="${sx}" cy="${sy}" r="3.2" fill="${tone}"/>`;
+  }
+  return s + '</g>';
+}
+
+const GROUP_TITLE_H = 30;
+function drawGroup(g, theme, iconMap) {
+  const tint = g.tint;
+  const fill = theme.groupShade ? tint.fill : 'none';
+  const st = styleOf(g);
+  let s = `<g class="ps-group" data-id="${esc(g.id)}"><rect x="${g.ax}" y="${g.ay}" width="${g.w}" height="${g.h}" rx="${theme.radius + 4}" fill="${st.fill || fill}" stroke="${st.stroke || tint.stroke}" stroke-width="1"${theme === THEMES.print ? ' stroke-dasharray="5 4"' : ''}/>`;
+  let tx = g.ax + 14;
+  if (g.icon && iconMap[g.icon]) { s += iconSvg(iconMap[g.icon], tx, g.ay + 9, 15, st.color || tint.title); tx += 21; }
+  s += `<text x="${tx}" y="${g.ay + 21}" font-size="12" font-weight="600" letter-spacing="0.04em" fill="${st.color || tint.title}">${esc(g.title.toUpperCase())}</text>`;
+  if (g.sub.length) s += `<text x="${tx + textWidth(g.title.toUpperCase(), 12, 600) * 1.04 + 10}" y="${g.ay + 21}" font-size="12" fill="${theme.muted}">${esc(g.sub.join(' · '))}</text>`;
+  return s + '</g>';
+}
+
+function markerDefs(theme, id) {
+  const c = theme.edge;
+  return `<marker id="${id}-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="${c}" stroke="${c}" stroke-width="1" stroke-linejoin="round"/></marker>`
+    + `<marker id="${id}-arrow-thick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M1,1.5 L9,5 L1,8.5 Z" fill="${c}" stroke="${c}" stroke-width="1" stroke-linejoin="round"/></marker>`
+    + `<marker id="${id}-circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="${theme.bg}" stroke="${c}" stroke-width="1.4"/></marker>`
+    + `<marker id="${id}-cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse"><path d="M2,2 L8,8 M8,2 L2,8" stroke="${c}" stroke-width="1.5"/></marker>`;
+}
+function markerFor(type, thick, id) {
+  if (!type || type === 'none' || type === 'arrow_open') return '';
+  if (type.includes('circle')) return `url(#${id}-circle)`;
+  if (type.includes('cross')) return `url(#${id}-cross)`;
+  return `url(#${id}-arrow${thick ? '-thick' : ''})`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------------------------
+export async function detectType(text) {
+  ensureEngines();
+  const d = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripPlainsightFrontmatter(text));
+  return d.type;
+}
+
+function stripPlainsightFrontmatter(text) { return text.replace(/^﻿/, ''); }
+
+/**
+ * Render Mermaid text to SVG.
+ * options: theme, layout, curve, spacing, embedFont (string of @font-face CSS), iconResolver, background (bool)
+ * Directives in the text (%% plainsight: ...) override the defaults but not explicit options with force: true.
+ * Returns { svg, width, height, type, engine, warnings }
+ */
+export async function render(text, options = {}) {
+  ensureEngines();
+  const { global: dir } = parseDirectives(text);
+  const opts = {
+    theme: dir.theme || 'paper', layout: dir.layout || 'layered', curve: dir.curve || 'rounded', spacing: dir.spacing || 'normal',
+    background: true, iconResolver: defaultIconResolver,
+    ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined && v !== null && v !== '')),
+  };
+  if (options.respectDirectives !== false) {
+    for (const k of ['theme', 'layout', 'curve', 'spacing']) if (dir[k] && !options.force) opts[k] = dir[k];
+  }
+  const theme = THEMES[opts.theme] || THEMES.paper;
+  const diagram = await globalThis.mermaid.mermaidAPI.getDiagramFromText(stripPlainsightFrontmatter(text));
+  const type = diagram.type;
+  const warnings = [];
+  if (type === 'flowchart-v2' || type === 'flowchart' || type === 'graph') {
+    const out = await renderFlowchart(text, diagram, theme, opts, warnings);
+    return { ...out, type: 'flowchart', engine: 'plainsight', warnings };
+  }
+  return { ...(await renderWithMermaid(text, theme, opts)), type, engine: 'mermaid', warnings: lintSource(text, null) };
+}
+
+async function renderWithMermaid(text, theme, opts) {
+  const m = globalThis.mermaid;
+  const id = 'psm' + (++uid);
+  const body = text.replace(/^---[\s\S]*?---\s*/m, '');
+  const init = { theme: 'base', themeVariables: mermaidThemeVariables(theme), fontFamily: theme.font,
+    flowchart: { curve: opts.curve === 'smooth' ? 'basis' : opts.curve === 'straight' ? 'linear' : 'step', padding: 14 },
+    sequence: { actorMargin: 56, width: 120, height: 44, boxMargin: 12, messageMargin: 36, noteMargin: 12, messageFontSize: 13, actorFontSize: 14, noteFontSize: 13, useMaxWidth: false },
+    er: { useMaxWidth: false }, class: { useMaxWidth: false }, state: { useMaxWidth: false }, gantt: { useMaxWidth: false } };
+  const src = `%%{init: ${JSON.stringify(init)}}%%\n${body}`;
+  const { svg } = await m.render(id, src);
+  // Normalise size and paint the background so exports look the same everywhere.
+  const vb = svg.match(/viewBox="([-\d.]+)\s+([-\d.]+)\s+([\d.]+)\s+([\d.]+)"/);
+  let width = 800, height = 600, out = svg;
+  if (vb) {
+    const [x, y, w, h] = vb.slice(1).map(Number);
+    const pad = 16;
+    width = Math.ceil(w + pad * 2); height = Math.ceil(h + pad * 2);
+    out = out.replace(/<svg([^>]*?)style="[^"]*"/, '<svg$1')
+      .replace(/viewBox="[^"]*"/, `viewBox="${x - pad} ${y - pad} ${width} ${height}"`)
+      .replace(/<svg([^>]*?)width="[^"]*"/, '<svg$1')
+      .replace(/<svg /, `<svg width="${width}" height="${height}" `);
+    if (opts.background) out = out.replace(/(<svg[^>]*>)/, `$1<rect x="${x - pad}" y="${y - pad}" width="${width}" height="${height}" fill="${theme.bg}"/>`);
+  }
+  if (opts.embedFont) out = out.replace(/(<svg[^>]*>)/, `$1<style>${opts.embedFont}</style>`);
+  return { svg: out, width, height };
+}
+
+async function renderFlowchart(text, diagram, theme, opts, warnings) {
+  const db = diagram.db;
+  const data = db.getData();
+  const direction = (db.getDirection?.() || 'TB').toUpperCase();
+  const { nodes: extra } = parseDirectives(text);
+  const classes = db.getClasses?.() || new Map();
+  const tones = theme.dark ? TONES.dark : TONES.light;
+
+  // Build our node and group models.
+  const byId = new Map();
+  const groups = [];
+  const leaves = [];
+  for (const n of data.nodes) {
+    const lab = splitLabel(n.label);
+    const ex = extra[n.id] || {};
+    const styles = [...(n.cssStyles || [])];
+    for (const c of String(n.cssClasses || '').split(/\s+/)) {
+      const cls = classes.get ? classes.get(c) : classes[c];
+      if (cls && c !== 'default') styles.unshift(...(cls.styles || []));
+    }
+    const m = {
+      id: n.id, parent: n.parentId || null, isGroup: !!n.isGroup, shape: n.shape,
+      title: ex.title || lab.title || (n.isGroup ? '' : n.id), sub: ex.sub ? [ex.sub] : lab.sub,
+      icon: ex.icon || (n.icon ? (n.icon.includes(':') ? n.icon : 'lucide:' + n.icon) : null),
+      iconStyle: ex.iconstyle || (n.shape === 'icon' || n.shape === 'iconSquare' || n.shape === 'iconCircle' ? 'large' : null),
+      badges: ex.badges || [], status: ex.status || null, styles, children: [],
+    };
+    if (n.shape === 'icon' || n.shape === 'iconSquare' || n.shape === 'iconCircle' || n.shape === 'iconRounded') m.shape = 'card';
+    byId.set(n.id, m);
+    (m.isGroup ? groups : leaves).push(m);
+  }
+  for (const m of byId.values()) if (m.parent && byId.has(m.parent)) byId.get(m.parent).children.push(m);
+
+  // Icons
+  const iconNames = [...new Set([...byId.values()].map(m => m.icon).filter(Boolean))];
+  const iconMap = iconNames.length ? await opts.iconResolver(iconNames) : {};
+  if (theme.dark) for (const k of Object.keys(iconMap)) iconMap[k] = lightenDarkIcon(iconMap[k]);
+  for (const name of iconNames) if (!iconMap[name]) warnings.push({ level: 'warn', code: 'unknown-icon', message: `Icon "${name}" was not found, so it is left out.` });
+
+  for (const m of leaves) measureNode(m, theme, iconMap);
+
+  // Group tints: each top-level group gets the next tint; nested groups inherit and get lighter.
+  let gi = 0;
+  const depthOf = g => { let d = 0, p = g.parent; while (p && byId.get(p)) { d++; p = byId.get(p).parent; } return d; };
+  for (const g of groups) {
+    const d = depthOf(g);
+    if (d === 0) g.tint = theme.groups[gi++ % theme.groups.length];
+  }
+  for (const g of groups) if (!g.tint) { let p = byId.get(g.parent); while (p && !p.tint) p = byId.get(p.parent); g.tint = p?.tint || theme.groups[0]; }
+
+  // ELK graph
+  const toElk = m => {
+    if (m.isGroup) {
+      return {
+        id: m.id,
+        layoutOptions: { 'elk.padding': `[top=${GROUP_TITLE_H + 8},left=16,bottom=16,right=16]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${Math.ceil(textWidth(m.title.toUpperCase(), 12, 600) * 1.05 + 40)},40)` },
+        children: m.children.map(toElk),
+      };
+    }
+    return { id: m.id, width: m.w, height: m.h };
+  };
+  const roots = [...byId.values()].filter(m => !m.parent || !byId.has(m.parent));
+  const edges = data.edges.map((e, i) => {
+    const lab = splitLabel(e.label).title ? String(e.label).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').trim() : '';
+    const label = decode(lab);
+    const lw = label ? textWidth(label, 12, 500) + 14 : 0;
+    return { id: 'e' + i, src: e.start, dst: e.end, label, lw, type: e.arrowTypeEnd || e.type, startType: e.arrowTypeStart, pattern: e.pattern || e.stroke, thick: (e.thickness || e.stroke) === 'thick', dotted: (e.pattern || e.stroke) === 'dotted', invisible: e.stroke === 'invisible' || e.pattern === 'invisible', styles: e.style || [] };
+  }).filter(e => byId.has(e.src) && byId.has(e.dst));
+
+  const graph = {
+    id: 'root',
+    layoutOptions: elkOptions(opts, direction),
+    children: roots.map(toElk),
+    edges: edges.map(e => ({ id: e.id, sources: [e.src], targets: [e.dst], labels: e.label ? [{ text: e.label, width: e.lw, height: 20 }] : [] })),
+  };
+  // Radial and organic layouts do not handle nested groups; flatten them and draw group outlines around members.
+  const flat = opts.layout === 'radial' || opts.layout === 'organic';
+  if (flat) {
+    graph.children = leaves.map(m => ({ id: m.id, width: m.w, height: m.h }));
+    graph.edges = graph.edges.filter(e => !byId.get(e.sources[0]).isGroup && !byId.get(e.targets[0]).isGroup);
+  }
+  if (opts.layout === 'tree') {
+    // mrtree needs a forest; keep edges that form one and draw the rest straight.
+    graph.layoutOptions['elk.hierarchyHandling'] = 'SEPARATE_CHILDREN';
+  }
+
+  const laid = await elk.layout(graph);
+
+  // Absolute positions
+  const pos = new Map();
+  const walk = (node, ox, oy) => {
+    for (const c of node.children || []) {
+      const ax = ox + (c.x || 0), ay = oy + (c.y || 0);
+      pos.set(c.id, { ax, ay, w: c.width, h: c.height, node: c });
+      walk(c, ax, ay);
+    }
+  };
+  walk(laid, 0, 0);
+  for (const [id, p] of pos) { const m = byId.get(id); if (m) Object.assign(m, { ax: p.ax, ay: p.ay, w: p.w, h: p.h }); }
+
+  if (flat) {
+    // Fit each group around its members (deepest first).
+    const sorted = [...groups].sort((a, b) => depthOf(b) - depthOf(a));
+    for (const g of sorted) {
+      const members = [...byId.values()].filter(m => m.parent === g.id && m.ax !== undefined);
+      if (!members.length) { g.ax = g.ay = 0; g.w = g.h = 0; continue; }
+      const x0 = Math.min(...members.map(m => m.ax)) - 16, y0 = Math.min(...members.map(m => m.ay)) - GROUP_TITLE_H - 8;
+      const x1 = Math.max(...members.map(m => m.ax + m.w)) + 16, y1 = Math.max(...members.map(m => m.ay + m.h)) + 16;
+      Object.assign(g, { ax: x0, ay: y0, w: x1 - x0, h: y1 - y0 });
+    }
+  }
+
+  // Edge geometry
+  const edgeOffsets = new Map();
+  const collect = (node, ox, oy) => {
+    for (const e of node.edges || []) edgeOffsets.set(e.id, { e, ox, oy });
+    for (const c of node.children || []) collect(c, ox + (c.x || 0), oy + (c.y || 0));
+  };
+  collect(laid, 0, 0);
+  const containerOffset = id => (id && id !== 'root' && pos.get(id)) ? { x: pos.get(id).ax, y: pos.get(id).ay } : { x: 0, y: 0 };
+  const drawnEdges = [];
+  for (const e of edges) {
+    const rec = edgeOffsets.get(e.id);
+    const s = byId.get(e.src), t = byId.get(e.dst);
+    let pts = null, labelPos = null;
+    const sec = rec?.e.sections?.[0];
+    if (sec && opts.layout === 'layered') {
+      const off = rec.e.container !== undefined ? containerOffset(rec.e.container) : { x: rec.ox, y: rec.oy };
+      pts = [sec.startPoint, ...(sec.bendPoints || []), sec.endPoint].map(p => ({ x: p.x + off.x, y: p.y + off.y }));
+      const L = rec.e.labels?.[0];
+      if (L && L.x !== undefined) labelPos = { x: L.x + off.x + L.width / 2, y: L.y + off.y + L.height / 2 };
+    }
+    if (!pts) {
+      if (s.ax === undefined || t.ax === undefined) continue;
+      const sc = { x: s.ax + s.w / 2, y: s.ay + s.h / 2 }, tc = { x: t.ax + t.w / 2, y: t.ay + t.h / 2 };
+      pts = [clipToShape(s, tc), clipToShape(t, sc)];
+    } else {
+      // ELK routes to the bounding box; pull the ends onto round, diamond and slanted outlines.
+      if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(s.kind)) pts[0] = snapToOutline(s, pts[0], pts[1]);
+      if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(t.kind)) pts[pts.length - 1] = snapToOutline(t, pts[pts.length - 1], pts[pts.length - 2]);
+    }
+    if (!labelPos && e.label) {
+      // Middle of the longest segment.
+      let best = 0, bi = 0;
+      for (let i = 0; i < pts.length - 1; i++) { const d = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y); if (d > best) { best = d; bi = i; } }
+      labelPos = { x: (pts[bi].x + pts[bi + 1].x) / 2, y: (pts[bi].y + pts[bi + 1].y) / 2 };
+    }
+    drawnEdges.push({ ...e, pts, labelPos });
+  }
+
+  // Bounds
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const grow = (x, y) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); };
+  for (const m of byId.values()) if (m.ax !== undefined && m.w) { grow(m.ax, m.ay); grow(m.ax + m.w, m.ay + m.h); }
+  for (const e of drawnEdges) { for (const p of e.pts) grow(p.x, p.y); if (e.labelPos) { grow(e.labelPos.x - e.lw / 2, e.labelPos.y - 10); grow(e.labelPos.x + e.lw / 2, e.labelPos.y + 10); } }
+  if (!isFinite(minX)) { minX = minY = 0; maxX = maxY = 100; }
+  const pad = 24;
+  const vx = Math.floor(minX - pad), vy = Math.floor(minY - pad);
+  const width = Math.ceil(maxX - minX + pad * 2), height = Math.ceil(maxY - minY + pad * 2);
+
+  // SVG
+  const id = 'ps' + (++uid);
+  const strokeW = 1.3;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}" font-family='${theme.font}' role="img" aria-label="Diagram">`;
+  svg += `<defs>${markerDefs(theme, id)}${theme.shadow ? `<filter id="ps-shadow" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="${theme.shadow}" flood-opacity="1"/></filter>` : ''}</defs>`;
+  if (opts.embedFont) svg += `<style>${opts.embedFont}</style>`;
+  if (opts.background) svg += `<rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${theme.bg}"/>`;
+  const sortedGroups = [...groups].filter(g => g.w).sort((a, b) => depthOf(a) - depthOf(b));
+  for (const g of sortedGroups) svg += drawGroup(g, theme, iconMap);
+  svg += `<g class="ps-edges" fill="none" stroke="${theme.edge}" stroke-linecap="round" stroke-linejoin="round">`;
+  for (const e of drawnEdges) {
+    if (e.invisible) continue;
+    const st = styleOf({ styles: e.styles });
+    const d = opts.curve === 'smooth' ? smoothPath(e.pts) : opts.curve === 'straight' ? roundedPath(e.pts, 0) : roundedPath(e.pts, 9);
+    const me = markerFor(e.type, e.thick, id), ms = markerFor(e.startType, e.thick, id);
+    svg += `<path d="${d}" stroke-width="${e.thick ? 2.6 : strokeW}"${e.dotted ? ' stroke-dasharray="5 5"' : ''}${st.stroke ? ` stroke="${st.stroke}"` : ''}${me ? ` marker-end="${me}"` : ''}${ms ? ` marker-start="${ms}"` : ''}/>`;
+  }
+  svg += '</g>';
+  for (const m of leaves) if (m.ax !== undefined) svg += drawNode(m, theme, tones, iconMap);
+  for (const e of drawnEdges) {
+    if (!e.label || !e.labelPos || e.invisible) continue;
+    const { x, y } = e.labelPos;
+    svg += `<g class="ps-edge-label"><rect x="${r(x - e.lw / 2)}" y="${r(y - 10)}" width="${r(e.lw)}" height="20" rx="10" fill="${theme.edgeLabelBg}" stroke="${theme.dark ? theme.nodeStroke : theme.nodeStroke}" stroke-width="0.8"/><text x="${r(x)}" y="${r(y + 4.2)}" text-anchor="middle" font-size="12" font-weight="500" fill="${theme.edgeText}">${esc(e.label)}</text></g>`;
+  }
+  svg += '</svg>';
+
+  warnings.push(...lintSource(text, { nodes: leaves, groups, edges }), ...lintLayout(drawnEdges, leaves));
+  return { svg, width, height };
+}
+
+/** Readability checks without drawing anything. */
+export async function check(text, options = {}) {
+  const res = await render(text, options);
+  return res.warnings;
+}

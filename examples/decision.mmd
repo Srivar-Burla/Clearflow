@@ -1,0 +1,10 @@
+flowchart TD
+  A([Order received]) --> B{In stock?}
+  B -->|Yes| C[Reserve items]
+  B -->|No| D[Back-order<br>Notify customer]
+  C --> E{Payment ok?}
+  E -->|Yes| F[Ship]
+  E -->|No| G[Cancel order]
+  D --> H([Done])
+  F --> H
+  G --> H

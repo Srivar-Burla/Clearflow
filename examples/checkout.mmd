@@ -1,0 +1,29 @@
+%% plainsight: theme=paper layout=layered
+%% U: icon=lucide:users sub="Web and mobile"
+%% CDN: icon=lucide:globe
+%% GW: icon=lucide:shield-check badge="rate limited"
+%% O: icon=lucide:package badge=Lambda status=ok
+%% P: icon=lucide:credit-card badge=Lambda badge="retries:amber" status=warn
+%% I: icon=lucide:boxes status=ok
+%% Q: icon=logos:kafka-icon
+%% DB: icon=logos:postgresql badge="Multi-AZ:blue"
+%% N: icon=lucide:bell
+%% A: icon=lucide:chart-line
+flowchart LR
+  U[Users] --> CDN[CDN<br>CloudFront]
+  CDN --> GW[API Gateway<br>Auth and routing]
+  subgraph core [Core services]
+    O[Orders]
+    P[Payments]
+    I[Inventory]
+  end
+  GW -->|POST /orders| O
+  GW -->|POST /pay| P
+  O -->|reserve| I
+  O -->|order.created| Q[(Event bus)]
+  P -->|payment.settled| Q
+  Q --> N[Notifications]
+  Q --> A[Analytics]
+  O --> DB[(Orders DB)]
+  P --> DB
+  I --> DB

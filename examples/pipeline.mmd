@@ -1,0 +1,14 @@
+%% plainsight: theme=ink
+%% git: icon=logos:github-icon
+%% ci: icon=logos:github-actions
+%% img: icon=logos:docker-icon badge=ghcr
+%% stg: icon=logos:kubernetes status=ok
+%% prod: icon=logos:kubernetes status=active
+flowchart LR
+  git[Push to main] --> ci[Build and test]
+  ci -->|image| img[Container image]
+  subgraph deploy [Deploy]
+    stg[Staging] -->|smoke tests pass| prod[Production]
+  end
+  img --> stg
+  ci -.->|on failure| alert[Alert the team]

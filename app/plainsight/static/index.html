@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plainsight</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="linework/tokens.css">
+<link rel="stylesheet" href="linework/bundle.css">
+<script src="vendor/mermaid.min.js"></script>
+<script src="vendor/elk.bundled.js"></script>
+<style>
+  /* Layout for this tool only. Values come from Linework tokens. */
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  [hidden] { display: none !important; }
+  .lw-topbar { flex: none; }
+  .bar { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .fname { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+  .dirty::after { content: " •"; color: var(--warning); }
+  .work { flex: 1; display: grid; grid-template-columns: minmax(320px, 38%) 1fr; min-height: 0; border-top: var(--stroke-hair) solid var(--line); }
+  @media (max-width: 860px) { .work { grid-template-columns: 1fr; grid-template-rows: 45% 55%; } }
+
+  /* Code pane */
+  .code-pane { display: flex; flex-direction: column; min-height: 0; border-right: var(--stroke-hair) solid var(--line); background: var(--surface); }
+  .pane-head { flex: none; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: var(--stroke-hair) solid var(--line); min-height: 44px; box-sizing: border-box; flex-wrap: wrap; }
+  .pane-head .spacer { flex: 1; }
+  .editor { flex: 1; display: flex; min-height: 0; overflow: auto; background: var(--surface); }
+  .gutter { flex: none; padding: var(--space-3) var(--space-2) var(--space-3) var(--space-3); text-align: right; color: var(--ink-faint); font: 400 12.5px/20px var(--font-mono); user-select: none; white-space: pre; }
+  .gutter .err { color: var(--danger); font-weight: 500; }
+  textarea.src { flex: 1; border: 0; outline: 0; resize: none; padding: var(--space-3) var(--space-3) var(--space-7) var(--space-2); margin: 0; background: transparent; color: var(--ink); font: 400 12.5px/20px var(--font-mono); tab-size: 2; white-space: pre; font-variant-ligatures: none; overflow: hidden; min-height: 100%; box-sizing: border-box; }
+  .msg { flex: none; padding: var(--space-2) var(--space-3); font-size: 12px; line-height: 16px; border-top: var(--stroke-hair) solid var(--line); color: var(--danger); background: var(--danger-soft); max-height: 96px; overflow: auto; white-space: pre-wrap; font-family: var(--font-mono); }
+
+  /* Icons drawer */
+  .drawer { flex: none; border-top: var(--stroke-hair) solid var(--line); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); max-height: 42%; min-height: 0; }
+  .icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: var(--space-1); overflow: auto; }
+  .icon-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: var(--space-2) 4px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ink); cursor: pointer; font: 400 10.5px/13px var(--font-mono); text-align: center; overflow-wrap: anywhere; }
+  .icon-cell:hover { background: var(--surface-hover); }
+  .icon-cell svg { width: 22px; height: 22px; }
+  .hint { margin: 0; color: var(--ink-muted); font-size: 12px; line-height: 16px; }
+  .hint code { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-sunken); border-radius: var(--radius-xs); padding: 1px 4px; }
+
+  /* Preview pane */
+  .view-pane { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--surface-sunken); }
+  select.lw-input { height: var(--control-sm); width: auto; padding: 0 var(--space-5) 0 var(--space-2); font-size: 12px; border-radius: var(--radius-sm); }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--surface-sunken); border-radius: var(--radius-md); }
+  .seg .lw-chip { height: 24px; font-size: 12px; }
+  .seg .lw-chip[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
+  .label-s { font-size: 12px; color: var(--ink-muted); margin-left: var(--space-2); }
+  .stage { position: relative; flex: 1; overflow: hidden; cursor: grab; min-height: 0; }
+  .stage.panning { cursor: grabbing; }
+  .canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: var(--shadow-lift); border-radius: var(--radius-md); overflow: hidden; line-height: 0; }
+  .canvas svg { display: block; }
+  .zoom { position: absolute; right: var(--space-3); bottom: var(--space-3); display: flex; gap: 2px; padding: 2px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-card); }
+  .zoom .lw-btn { min-width: 30px; }
+  .zoom span { font: 400 11px/28px var(--font-mono); color: var(--ink-muted); min-width: 44px; text-align: center; }
+  .busy { position: absolute; left: var(--space-3); top: var(--space-3); font-size: 12px; color: var(--ink-muted); }
+
+  /* Checks */
+  .checks { flex: none; max-height: 30%; overflow: auto; border-top: var(--stroke-hair) solid var(--line); background: var(--surface); }
+  .checks-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); font-size: 12px; font-weight: 500; cursor: pointer; user-select: none; }
+  .checks ul { list-style: none; margin: 0; padding: 0 var(--space-3) var(--space-3); display: flex; flex-direction: column; gap: 6px; }
+  .checks li { display: flex; gap: var(--space-2); font-size: 12.5px; line-height: 18px; color: var(--ink); }
+  .checks li .lw-badge { flex: none; height: 18px; font-size: 11px; }
+  .ok { color: var(--success); }
+
+  .toast { position: fixed; left: 50%; bottom: var(--space-5); transform: translateX(-50%); background: var(--ink); color: var(--on-primary); font-size: 13px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); opacity: 0; pointer-events: none; transition: opacity var(--dur-base) ease; z-index: 20; }
+  .toast.show { opacity: 1; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); min-width: 180px; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); padding: 4px; display: flex; flex-direction: column; z-index: 10; }
+  .menu .lw-btn { justify-content: flex-start; }
+  .rel { position: relative; }
+  .drop { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 18px; z-index: 30; }
+</style>
+</head>
+<body>
+<header class="lw-topbar">
+  <div class="bar">
+    <span class="lw-brand">Plainsight <span class="lw-brand-ver" id="ver">v0.1.0</span></span>
+    <span class="fname" id="fname" title="">Untitled.mmd</span>
+  </div>
+  <div class="bar">
+    <select class="lw-input" id="examples" aria-label="Examples"><option value="">Examples</option></select>
+    <button class="lw-btn lw-btn-sm lw-btn-ghost" id="new">New</button>
+    <button class="lw-btn lw-btn-sm lw-btn-ghost" id="open">Open</button>
+    <button class="lw-btn lw-btn-sm lw-btn-secondary" id="save" title="Ctrl+S">Save</button>
+    <div class="rel">
+      <button class="lw-btn lw-btn-sm lw-btn-primary" id="export" aria-haspopup="menu">Export</button>
+      <div class="menu" id="export-menu" role="menu" hidden>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="png">PNG image</button>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="svg">SVG image</button>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="copy-png">Copy image</button>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="copy-svg">Copy SVG code</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="work">
+  <section class="code-pane" aria-label="Diagram code">
+    <div class="pane-head">
+      <span class="lw-section-title" style="font-size:12px">Mermaid</span>
+      <span class="spacer"></span>
+      <button class="lw-chip" id="toggle-icons" aria-pressed="false">Icons</button>
+      <button class="lw-chip" id="toggle-help" aria-pressed="false">Extras</button>
+    </div>
+    <div class="editor" id="editor">
+      <div class="gutter" id="gutter">1</div>
+      <textarea class="src" id="src" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Mermaid code"></textarea>
+    </div>
+    <div class="msg" id="err" hidden></div>
+    <div class="drawer" id="help" hidden>
+      <p class="hint">Plainsight reads normal Mermaid. Extras go in <code>%%</code> comment lines, so the file still works on GitHub and anywhere else Mermaid runs.</p>
+      <p class="hint"><code>%% API: icon=lucide:server sub="Python 3.12" badge=256MB badge="beta:amber" status=ok</code></p>
+      <p class="hint">Status: ok, warn, error, active, pending. Badge colours: blue, green, amber, red, violet, teal. Use <code>&lt;br&gt;</code> in a label for a subtitle line: <code>A[Orders&lt;br&gt;Lambda]</code>.</p>
+    </div>
+    <div class="drawer" id="icons" hidden>
+      <input class="lw-input" id="icon-q" placeholder="Search icons, e.g. database, aws, kafka" aria-label="Search icons">
+      <p class="hint" id="icon-hint">Click an icon to copy its name. Packs: Lucide, Logos, Simple Icons.</p>
+      <div class="icon-grid" id="icon-grid"></div>
+    </div>
+  </section>
+
+  <section class="view-pane" aria-label="Preview">
+    <div class="pane-head" style="background:var(--surface)">
+      <div class="seg" id="themes" role="group" aria-label="Theme"></div>
+      <span class="label-s">Layout</span>
+      <select class="lw-input" id="layout" aria-label="Layout"></select>
+      <span class="label-s">Lines</span>
+      <select class="lw-input" id="curve" aria-label="Lines"></select>
+      <span class="label-s">Spacing</span>
+      <select class="lw-input" id="spacing" aria-label="Spacing"><option value="compact">Compact</option><option value="normal">Normal</option><option value="roomy">Roomy</option></select>
+    </div>
+    <div class="stage" id="stage">
+      <div class="canvas" id="canvas"></div>
+      <span class="busy" id="busy" hidden>Drawing…</span>
+      <div class="zoom">
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" id="zout" aria-label="Zoom out">−</button>
+        <span id="zlabel">100%</span>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" id="zin" aria-label="Zoom in">+</button>
+        <button class="lw-btn lw-btn-sm lw-btn-ghost" id="zfit">Fit</button>
+      </div>
+    </div>
+    <div class="checks" id="checks">
+      <div class="checks-head" id="checks-head"><span id="checks-title">Checks</span></div>
+      <ul id="checks-list"></ul>
+    </div>
+  </section>
+</div>
+<input type="file" id="file" accept=".mmd,.mermaid,.md,.txt" hidden>
+<div class="toast" id="toast" role="status"></div>
+<div class="drop" id="drop" hidden>Drop a .mmd or .md file to open it</div>
+
+<script type="module">
+import { ready } from './core/host.js';
+import { EXAMPLES } from './core/examples.js';
+const P = await ready();
+const $ = id => document.getElementById(id);
+const src = $('src'), gutter = $('gutter'), canvas = $('canvas'), stage = $('stage');
+const DRAFT = 'plainsight.draft';
+let file = { name: 'Untitled.mmd', fromDisk: false, token: null };
+let saved = '';
+let last = null;          // last good render
+let fontCss = null;
+
+// ---------- small helpers ----------
+const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2200); };
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+fetch('api/version').then(r => r.json()).then(v => $('ver').textContent = 'v' + v.version).catch(() => {});
+setInterval(() => fetch('api/ping').catch(() => {}), 5000); fetch('api/ping').catch(() => {});
+
+// ---------- directives in the code (style lives in the file) ----------
+const DIR_RE = /^\s*%%\s*plainsight\s*:.*$/im;
+function readStyle(text) { return P.parseDirectives(text).global; }
+function writeStyle(key, value) {
+  const st = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal', ...readStyle(src.value) };
+  st[key] = value;
+  const defaults = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal' };
+  const parts = Object.entries(st).filter(([k, v]) => k in defaults && v !== defaults[k]).map(([k, v]) => `${k}=${v}`);
+  const line = parts.length ? `%% plainsight: ${parts.join(' ')}` : '';
+  let text = src.value;
+  if (DIR_RE.test(text)) text = text.replace(DIR_RE, line).replace(/^\n/, '');
+  else if (line) text = line + '\n' + text;
+  setText(text, true);
+}
+
+// ---------- style controls ----------
+for (const [k, t] of Object.entries(P.THEMES)) {
+  const b = document.createElement('button');
+  b.className = 'lw-chip'; b.textContent = t.label; b.dataset.theme = k;
+  b.onclick = () => writeStyle('theme', k);
+  $('themes').append(b);
+}
+for (const [k, v] of Object.entries(P.LAYOUTS)) $('layout').add(new Option(v, k));
+for (const [k, v] of Object.entries(P.CURVES)) $('curve').add(new Option(v, k));
+$('layout').onchange = e => writeStyle('layout', e.target.value);
+$('curve').onchange = e => writeStyle('curve', e.target.value);
+$('spacing').onchange = e => writeStyle('spacing', e.target.value);
+function syncControls() {
+  const st = readStyle(src.value);
+  for (const b of $('themes').children) b.setAttribute('aria-pressed', String(b.dataset.theme === (st.theme || 'paper')));
+  $('layout').value = st.layout || 'layered';
+  $('curve').value = st.curve || 'rounded';
+  $('spacing').value = st.spacing || 'normal';
+}
+
+// ---------- editor ----------
+function updateGutter(errLine) {
+  const n = src.value.split('\n').length;
+  let s = '';
+  for (let i = 1; i <= n; i++) s += (i === errLine ? `<span class="err">${i}</span>` : i) + '\n';
+  gutter.innerHTML = s;
+  src.style.height = 'auto'; src.style.height = Math.max(src.scrollHeight, $('editor').clientHeight) + 'px';
+  src.style.width = 'auto';
+}
+function setText(text, keepCursor) {
+  const pos = src.selectionStart;
+  src.value = text;
+  if (keepCursor) src.selectionStart = src.selectionEnd = Math.min(pos, text.length);
+  onEdit();
+}
+function markDirty() { $('fname').classList.toggle('dirty', src.value !== saved); }
+src.addEventListener('input', onEdit);
+src.addEventListener('keydown', e => {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    const s = src.selectionStart, en = src.selectionEnd;
+    src.setRangeText('  ', s, en, 'end'); onEdit();
+  } else if (e.key === 'Enter') {
+    const s = src.selectionStart;
+    const lineStart = src.value.lastIndexOf('\n', s - 1) + 1;
+    const indent = src.value.slice(lineStart).match(/^\s*/)[0];
+    if (indent) { e.preventDefault(); src.setRangeText('\n' + indent, s, src.selectionEnd, 'end'); onEdit(); }
+  }
+});
+let timer = null;
+function onEdit() {
+  updateGutter(); markDirty(); syncControls();
+  store.set(DRAFT, JSON.stringify({ text: src.value, name: file.name }));
+  clearTimeout(timer); timer = setTimeout(draw, 220);
+}
+
+// ---------- drawing ----------
+let drawing = 0;
+async function draw() {
+  const my = ++drawing;
+  $('busy').hidden = false;
+  const text = src.value;
+  try {
+    if (!text.trim()) { canvas.innerHTML = ''; last = null; showChecks([]); $('err').hidden = true; return; }
+    const res = await P.render(text, {});
+    if (my !== drawing) return;
+    last = { ...res, text };
+    const first = !canvas.firstChild;
+    canvas.innerHTML = res.svg;
+    $('err').hidden = true; updateGutter();
+    showChecks(res.warnings);
+    if (first || fitNext) { fitNext = false; fit(); } else applyView();
+  } catch (e) {
+    if (my !== drawing) return;
+    const msg = String(e?.message || e).replace(/^Error:\s*/, '');
+    $('err').textContent = msg + (last ? '\nShowing the last good drawing.' : '');
+    $('err').hidden = false;
+    const m = msg.match(/line (\d+)/i);
+    updateGutter(m ? Number(m[1]) : null);
+    document.querySelectorAll('[id^="dpsm"], [id^="psm"]').forEach(n => { if (!canvas.contains(n)) n.remove(); });
+  } finally { if (my === drawing) $('busy').hidden = true; }
+}
+function showChecks(ws) {
+  const list = $('checks-list'); list.innerHTML = '';
+  $('checks-title').innerHTML = ws.length ? `Checks <span class="lw-badge lw-badge-neutral" style="height:18px;font-size:11px">${ws.length}</span>` : 'Checks <span class="ok">· reads well</span>';
+  for (const w of ws) {
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="lw-badge ${w.level === 'warn' ? 'lw-badge-warning' : 'lw-badge-info'}">${w.level === 'warn' ? 'Fix' : 'Tip'}</span><span></span>`;
+    li.lastChild.textContent = w.message;
+    list.append(li);
+  }
+}
+
+// ---------- pan and zoom ----------
+let view = { x: 0, y: 0, k: 1 }, fitNext = false;
+function applyView() { canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; $('zlabel').textContent = Math.round(view.k * 100) + '%'; }
+function fit() {
+  if (!last) return;
+  const pad = 32, W = stage.clientWidth - pad * 2, H = stage.clientHeight - pad * 2;
+  const k = Math.min(1.5, W / last.width, H / last.height);
+  view = { k, x: (stage.clientWidth - last.width * k) / 2, y: (stage.clientHeight - last.height * k) / 2 };
+  applyView();
+}
+function zoomAt(f, cx = stage.clientWidth / 2, cy = stage.clientHeight / 2) {
+  const k = Math.max(0.1, Math.min(6, view.k * f));
+  view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k; applyView();
+}
+$('zin').onclick = () => zoomAt(1.2); $('zout').onclick = () => zoomAt(1 / 1.2); $('zfit').onclick = fit;
+stage.addEventListener('wheel', e => { e.preventDefault(); const r = stage.getBoundingClientRect(); if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 40 && !e.shiftKey) zoomAt(Math.exp(-e.deltaY * 0.0025), e.clientX - r.left, e.clientY - r.top); else { view.x -= e.deltaX; view.y -= e.deltaY; applyView(); } }, { passive: false });
+let drag = null;
+stage.addEventListener('pointerdown', e => { if (e.target.closest('.zoom')) return; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; stage.classList.add('panning'); stage.setPointerCapture(e.pointerId); });
+stage.addEventListener('pointermove', e => { if (!drag) return; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; applyView(); });
+stage.addEventListener('pointerup', () => { drag = null; stage.classList.remove('panning'); });
+new ResizeObserver(() => { if (last) fit(); }).observe(stage);
+
+// ---------- files ----------
+function loadText(text, name, fromDisk = false, token = null) {
+  file = { name: name || 'Untitled.mmd', fromDisk, token };
+  $('fname').textContent = file.name; $('fname').title = name || '';
+  saved = fromDisk ? text : '';
+  fitNext = true;
+  setText(text);
+}
+function extract(text, name) {
+  if (/\.md$|\.markdown$/i.test(name)) {
+    const m = text.match(/```mermaid[^\n]*\n([\s\S]*?)```/);
+    if (m) { toast('Opened the first mermaid block in ' + name); return m[1]; }
+  }
+  return text;
+}
+$('new').onclick = () => { if (src.value !== saved && src.value.trim() && !confirmDiscard()) return; loadText('flowchart LR\n  A[Start] --> B[Finish]\n', 'Untitled.mmd'); };
+function confirmDiscard() { return window.confirm('Discard the changes to ' + file.name + '?'); }
+$('open').onclick = () => $('file').click();
+$('file').onchange = async e => { const f = e.target.files[0]; if (!f) return; loadText(extract(await f.text(), f.name), f.name.replace(/\.(md|markdown|txt)$/i, '.mmd')); e.target.value = ''; };
+async function save() {
+  if (file.fromDisk && file.token) {
+    const r = await fetch('api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: file.token, text: src.value }) });
+    const j = await r.json();
+    if (j.ok) { saved = src.value; markDirty(); toast('Saved ' + file.name); return; }
+    toast(j.error || 'Could not save');
+  }
+  download(new Blob([src.value], { type: 'text/plain' }), file.name.endsWith('.mmd') ? file.name : file.name + '.mmd');
+  saved = src.value; markDirty();
+}
+$('save').onclick = save;
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e') { e.preventDefault(); exportAs('png'); }
+  if (e.key === 'Escape') $('export-menu').hidden = true;
+});
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+for (const ev of ['dragenter', 'dragover']) window.addEventListener(ev, e => { e.preventDefault(); $('drop').hidden = false; });
+window.addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; });
+window.addEventListener('drop', async e => { e.preventDefault(); $('drop').hidden = true; const f = e.dataTransfer.files[0]; if (f) loadText(extract(await f.text(), f.name), f.name.replace(/\.(md|markdown|txt)$/i, '.mmd')); });
+
+// ---------- export ----------
+async function embeddedFont() {
+  if (fontCss) return fontCss;
+  const parts = [];
+  for (const w of [400, 500, 600, 700]) {
+    const buf = await (await fetch(`fonts/hanken-grotesk-latin-${w}-normal.woff2`)).arrayBuffer();
+    let bin = ''; const bytes = new Uint8Array(buf); for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    parts.push(`@font-face{font-family:"Hanken Grotesk";font-weight:${w};src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2")}`);
+  }
+  return (fontCss = parts.join(''));
+}
+async function exportSvg() {
+  const res = await P.render(src.value, { embedFont: await embeddedFont() });
+  return res;
+}
+async function toPng(res, scale = 2) {
+  const img = new Image();
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);
+  await img.decode();
+  const c = document.createElement('canvas'); c.width = Math.ceil(res.width * scale); c.height = Math.ceil(res.height * scale);
+  const ctx = c.getContext('2d'); ctx.scale(scale, scale); ctx.drawImage(img, 0, 0, res.width, res.height);
+  return new Promise(r => c.toBlob(r, 'image/png'));
+}
+async function exportAs(kind) {
+  $('export-menu').hidden = true;
+  if (!last) return toast('Nothing to export yet');
+  try {
+    const res = await exportSvg();
+    const base = file.name.replace(/\.\w+$/, '');
+    if (kind === 'svg') download(new Blob([res.svg], { type: 'image/svg+xml' }), base + '.svg');
+    if (kind === 'png') download(await toPng(res), base + '.png');
+    if (kind === 'copy-svg') { await navigator.clipboard.writeText(res.svg); toast('SVG code copied'); }
+    if (kind === 'copy-png') { await navigator.clipboard.write([new ClipboardItem({ 'image/png': await toPng(res) })]); toast('Image copied'); }
+  } catch (e) { toast('Export failed: ' + (e.message || e)); }
+}
+$('export').onclick = e => { e.stopPropagation(); $('export-menu').hidden = !$('export-menu').hidden; };
+document.addEventListener('click', e => { if (!e.target.closest('#export-menu')) $('export-menu').hidden = true; });
+for (const b of document.querySelectorAll('[data-ex]')) b.onclick = () => exportAs(b.dataset.ex);
+
+// ---------- examples ----------
+for (const [k, ex] of Object.entries(EXAMPLES)) $('examples').add(new Option(ex.title, k));
+$('examples').onchange = e => { const ex = EXAMPLES[e.target.value]; e.target.value = ''; if (!ex) return; if (src.value !== saved && src.value.trim() && !confirmDiscard()) return; loadText(ex.code, ex.file); };
+
+// ---------- drawers ----------
+function toggle(btn, panel, other) {
+  const open = panel.hidden; panel.hidden = !open; btn.setAttribute('aria-pressed', String(open));
+  if (open && other) { $(other.panel).hidden = true; $(other.btn).setAttribute('aria-pressed', 'false'); }
+  if (open && panel.id === 'icons') $('icon-q').focus();
+}
+$('toggle-icons').onclick = () => toggle($('toggle-icons'), $('icons'), { panel: 'help', btn: 'toggle-help' });
+$('toggle-help').onclick = () => toggle($('toggle-help'), $('help'), { panel: 'icons', btn: 'toggle-icons' });
+let iq = null;
+$('icon-q').addEventListener('input', () => { clearTimeout(iq); iq = setTimeout(searchIcons, 200); });
+async function searchIcons() {
+  const q = $('icon-q').value.trim(); const grid = $('icon-grid'); grid.innerHTML = '';
+  if (!q) return;
+  const names = await (await fetch('api/icon-search?q=' + encodeURIComponent(q))).json();
+  const icons = names.length ? await (await fetch('api/icons?names=' + encodeURIComponent(names.join(',')))).json() : {};
+  $('icon-hint').textContent = names.length ? 'Click an icon to copy its name.' : 'No icons match.';
+  for (const n of names) {
+    const ic = icons[n]; if (!ic) continue;
+    const b = document.createElement('button'); b.className = 'icon-cell'; b.title = n;
+    b.innerHTML = `<svg viewBox="${ic.left || 0} ${ic.top || 0} ${ic.width} ${ic.height}">${ic.body}</svg><span></span>`;
+    b.lastChild.textContent = n;
+    b.onclick = async () => { try { await navigator.clipboard.writeText(n); toast('Copied ' + n); } catch { toast(n); } };
+    grid.append(b);
+  }
+}
+
+// ---------- start ----------
+let startText = null;
+try {
+  const f = await (await fetch('api/file')).json();
+  if (f.text !== null && f.text !== undefined) { loadText(f.text, f.name, true, f.token); startText = f.text; }
+} catch {}
+if (startText === null) {
+  let d = null; try { d = JSON.parse(store.get(DRAFT) || 'null'); } catch {}
+  if (d && d.text) loadText(d.text, d.name); else loadText(EXAMPLES.architecture.code, EXAMPLES.architecture.file);
+}
+src.focus();
+</script>
+</body>
+</html>
