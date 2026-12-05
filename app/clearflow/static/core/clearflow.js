@@ -154,12 +154,41 @@ function shapeKind(shape) {
     case 'lean_right': case 'lean-r': case 'lean_left': case 'lean-l': case 'trapezoid': case 'trap-b': case 'inv_trapezoid': case 'trap-t': return 'slant';
     case 'odd': case 'flag': return 'flag';
     case 'doc': case 'document': return 'document';
+    case 'stateStart': return 'start';
+    case 'stateEnd': return 'end';
+    case 'choice': return 'choice';
+    case 'fork': case 'join': return 'bar';
+    case 'note': return 'note';
+    case 'classBox': case 'erBox': return 'table';
     default: return 'card';
   }
 }
 
+// Class and entity boxes: a title band, then rows in sections.
+const ROW = { size: 12.5, lh: 20 };
+function measureTable(n) {
+  const head = n.title || '';
+  const annW = n.annotation ? textWidth(`«${n.annotation}»`, 11, 500) : 0;
+  let w = Math.max(textWidth(head, TITLE.size, TITLE.weight), annW) + 32;
+  n.colW = [];
+  for (const sec of n.sections) for (const row of sec) {
+    const cells = Array.isArray(row) ? row : [row];
+    cells.forEach((c, i) => { n.colW[i] = Math.max(n.colW[i] || 0, textWidth(c, ROW.size, i === 1 ? 500 : 400)); });
+  }
+  const rowsW = n.colW.reduce((a, b) => a + b, 0) + Math.max(0, n.colW.length - 1) * 14 + 28;
+  w = Math.max(w, rowsW, 120);
+  const headH = 36 + (n.annotation ? 14 : 0);
+  const rows = n.sections.reduce((a, sec) => a + Math.max(sec.length, n.keepEmpty ? 1 : 0), 0);
+  const secs = n.sections.filter(sec => sec.length || n.keepEmpty).length;
+  const h = headH + rows * ROW.lh + secs * 10;
+  Object.assign(n, { kind: 'table', w: Math.ceil(w), h: Math.ceil(Math.max(h, headH)), headH, titleLines: [head], subLines: [], badgesM: [] });
+}
+
 function measureNode(n, theme, iconMap) {
   const kind = shapeKind(n.shape);
+  const tiny = { start: [18, 18], end: [22, 22], choice: [30, 30], bar: n.horizontalFlow ? [8, 70] : [70, 8] };
+  if (tiny[kind]) { const [w, h] = tiny[kind]; Object.assign(n, { kind, w, h, titleLines: [], subLines: [], badgesM: [], contentH: 0, contentW: 0, textW: 0, textH: 0 }); return; }
+  if (kind === 'table') return measureTable(n);
   const hasIcon = !!(n.icon && iconMap[n.icon]);
   const bigIcon = hasIcon && (n.iconStyle === 'large' || (!n.title && !n.sub.length));
   const iconSize = bigIcon ? 32 : 18;
@@ -362,13 +391,16 @@ function smoothPath(pts) {
   return d;
 }
 
+const OUTLINE = { start: 'circle', end: 'circle', choice: 'diamond' };
+const ROUND_ENDS = ['diamond', 'circle', 'hexagon', 'slant', 'flag', 'start', 'end', 'choice'];
 // Where the straight line from a node's centre towards `toward` leaves the node's shape.
 function clipToShape(n, toward) {
   const cx = n.ax + n.w / 2, cy = n.ay + n.h / 2;
   const dx = toward.x - cx, dy = toward.y - cy;
   if (!dx && !dy) return { x: cx, y: cy };
-  if (n.kind === 'circle') { const rad = n.w / 2, len = Math.hypot(dx, dy); return { x: cx + dx / len * rad, y: cy + dy / len * rad }; }
-  if (n.kind === 'diamond') { const t = 1 / (Math.abs(dx) / (n.w / 2) + Math.abs(dy) / (n.h / 2)); return { x: cx + dx * t, y: cy + dy * t }; }
+  const k = OUTLINE[n.kind] || n.kind;
+  if (k === 'circle') { const rad = n.w / 2, len = Math.hypot(dx, dy); return { x: cx + dx / len * rad, y: cy + dy / len * rad }; }
+  if (k === 'diamond') { const t = 1 / (Math.abs(dx) / (n.w / 2) + Math.abs(dy) / (n.h / 2)); return { x: cx + dx * t, y: cy + dy * t }; }
   const t = Math.min(Math.abs((n.w / 2) / (dx || 1e-9)), Math.abs((n.h / 2) / (dy || 1e-9)));
   return { x: cx + dx * t, y: cy + dy * t };
 }
@@ -376,6 +408,7 @@ function clipToShape(n, toward) {
 // Slide an edge end along its first segment until it touches a non-rectangular outline,
 // so right-angle routes stay straight instead of turning diagonal.
 function snapToOutline(n, end, next) {
+  n = { ...n, kind: OUTLINE[n.kind] || n.kind };
   const cx = n.ax + n.w / 2, cy = n.ay + n.h / 2, a = n.w / 2, b = n.h / 2;
   const vertical = Math.abs(next.x - end.x) < Math.abs(next.y - end.y);
   if (vertical) {
@@ -409,6 +442,7 @@ function shapePath(n, theme) {
     case 'flag': { const k = 13; return `<path d="M${x},${y} L${x + w},${y} L${x + w - k},${y + h / 2} L${x + w},${y + h} L${x},${y + h} Z" stroke-linejoin="round"/>`; }
     case 'cylinder': { const e = 7; return `<path d="M${x},${y + e} A${w / 2},${e} 0 0 1 ${x + w},${y + e} L${x + w},${y + h - e} A${w / 2},${e} 0 0 1 ${x},${y + h - e} Z"/><path d="M${x},${y + e} A${w / 2},${e} 0 0 0 ${x + w},${y + e}" fill="none"/>`; }
     case 'document': { const e = 8; return `<path d="M${x + rad},${y} L${x + w - rad},${y} Q${x + w},${y} ${x + w},${y + rad} L${x + w},${y + h - e} C${x + w * 0.75},${y + h - 2 * e} ${x + w * 0.25},${y + h + e} ${x},${y + h - e} L${x},${y + rad} Q${x},${y} ${x + rad},${y} Z"/>`; }
+    case 'note': { const f = 10; return `<path d="M${x},${y} L${x + w - f},${y} L${x + w},${y + f} L${x + w},${y + h} L${x},${y + h} Z"/><path d="M${x + w - f},${y} V${y + f} H${x + w}" fill="none"/>`; }
     case 'subroutine': return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.min(rad, 4)}"/><path d="M${x + 7},${y} V${y + h} M${x + w - 7},${y} V${y + h}" fill="none"/>`;
     default: return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}"/>`;
   }
@@ -429,9 +463,51 @@ function styleOf(n) {
   return out;
 }
 
+function drawSpecial(n, theme, tones) {
+  const { ax: x, ay: y, w, h } = n, cx = x + w / 2, cy = y + h / 2, ink = theme.text;
+  const open = `<g class="ps-node" data-id="${esc(n.id)}">`;
+  if (n.kind === 'start') return open + `<circle cx="${cx}" cy="${cy}" r="${w / 2}" fill="${ink}"/></g>`;
+  if (n.kind === 'end') return open + `<circle cx="${cx}" cy="${cy}" r="${w / 2}" fill="${theme.bg}" stroke="${ink}" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${w / 2 - 4.5}" fill="${ink}"/></g>`;
+  if (n.kind === 'choice') return open + `<path d="M${cx},${y} L${x + w},${cy} L${cx},${y + h} L${x},${cy} Z" fill="${theme.nodeFill}" stroke="${theme.edge}" stroke-width="1.4"/></g>`;
+  if (n.kind === 'bar') return open + `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.min(w, h) / 2}" fill="${ink}"/></g>`;
+  if (n.kind !== 'table') return null;
+  const tint = theme.groups[(n.tintIndex || 0) % theme.groups.length];
+  const rad = Math.min(theme.radius, 10);
+  const filter = theme.shadow ? ' filter="url(#ps-shadow)"' : '';
+  let s = open + `<g${filter}><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}" fill="${theme.nodeFill}" stroke="${theme.nodeStroke}"/></g>`;
+  const bare = n.h <= n.headH + 1;
+  if (bare) s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rad}" fill="${theme.groupShade ? tint.fill : theme.nodeFill}" stroke="${theme.nodeStroke}" stroke-width="1"/>`;
+  else s += `<path d="M${x},${y + n.headH} V${y + rad} Q${x},${y} ${x + rad},${y} H${x + w - rad} Q${x + w},${y} ${x + w},${y + rad} V${y + n.headH} Z" fill="${theme.groupShade ? tint.fill : theme.nodeFill}" stroke="${theme.nodeStroke}" stroke-width="1"/>`;
+  let ty = y + 23;
+  if (n.annotation) { s += `<text x="${cx}" y="${y + 17}" text-anchor="middle" font-size="11" font-weight="500" fill="${theme.muted}">«${esc(n.annotation)}»</text>`; ty += 12; }
+  s += `<text x="${cx}" y="${ty}" text-anchor="middle" font-size="${TITLE.size}" font-weight="600" fill="${theme.groupShade ? tint.title : ink}">${esc(n.title)}</text>`;
+  let yy = y + n.headH + 5;
+  n.sections.forEach((sec, si) => {
+    if (!sec.length && !n.keepEmpty) return;
+    if (si > 0) s += `<path d="M${x},${yy} H${x + w}" stroke="${theme.nodeStroke}" stroke-width="1"/>`;
+    yy += si > 0 ? 5 : 0;
+    for (const row of sec) {
+      const cells = Array.isArray(row) ? row : [row];
+      let xx = x + 14;
+      cells.forEach((c, i) => {
+        const key = n.keyCol === i;
+        const col = key ? (tones.amber) : i === 0 && cells.length > 1 ? theme.muted : ink;
+        s += `<text x="${r(xx)}" y="${r(yy + 14)}" font-size="${key ? 11 : ROW.size}" font-weight="${i === 1 || key ? 600 : 400}" fill="${col}">${esc(c)}</text>`;
+        xx += (n.colW[i] || 0) + 14;
+      });
+      yy += ROW.lh;
+    }
+    if (!sec.length) yy += ROW.lh;
+    yy += 5;
+  });
+  return s + '</g>';
+}
+
 function drawNode(n, theme, tones, iconMap) {
+  const special = drawSpecial(n, theme, tones);
+  if (special) return special;
   const st = styleOf(n);
-  const fill = st.fill || n.groupTint?.nodeFill || theme.nodeFill;
+  const fill = st.fill || (n.kind === 'note' ? theme.groups[2 % theme.groups.length].fill : null) || n.groupTint?.nodeFill || theme.nodeFill;
   const stroke = st.stroke || theme.nodeStroke;
   const color = st.color || theme.text;
   const filter = theme.shadow && n.kind !== 'circle' ? ' filter="url(#ps-shadow)"' : '';
@@ -501,7 +577,23 @@ function markerDefs(theme, id) {
     + `<marker id="${id}-circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6" fill="${theme.bg}" stroke="${c}" stroke-width="1.4"/></marker>`
     + `<marker id="${id}-cross" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse"><path d="M2,2 L8,8 M8,2 L2,8" stroke="${c}" stroke-width="1.5"/></marker>`;
 }
+// Class and ER line ends. Each is drawn as if at the end of the line, pointing into the box.
+function relationMarkers(theme, id) {
+  const c = theme.edge, bg = theme.bg;
+  const m = (name, body, w = 20) => `<marker id="${id}-${name}" viewBox="0 0 ${w} 20" refX="${w}" refY="10" markerWidth="${w}" markerHeight="20" orient="auto-start-reverse" markerUnits="userSpaceOnUse">${body}</marker>`;
+  return m('extension', `<path d="M4,3.5 L19.5,10 L4,16.5 Z" fill="${bg}" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/>`)
+    + m('composition', `<path d="M1,10 L10,5 L19.5,10 L10,15 Z" fill="${c}" stroke="${c}" stroke-width="1.1" stroke-linejoin="round"/>`)
+    + m('aggregation', `<path d="M1,10 L10,5 L19.5,10 L10,15 Z" fill="${bg}" stroke="${c}" stroke-width="1.3" stroke-linejoin="round"/>`)
+    + m('dependency', `<path d="M7,4 L19.5,10 L7,16" fill="none" stroke="${c}" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>`)
+    + m('lollipop', `<circle cx="14" cy="10" r="5" fill="${bg}" stroke="${c}" stroke-width="1.3"/>`)
+    + m('only_one', `<path d="M13,4 V16 M17,4 V16" stroke="${c}" stroke-width="1.4"/>`, 24)
+    + m('zero_or_one', `<path d="M17,4 V16" stroke="${c}" stroke-width="1.4"/><circle cx="9" cy="10" r="3.6" fill="${bg}" stroke="${c}" stroke-width="1.3"/>`, 24)
+    + m('one_or_more', `<path d="M24,4 L15,10 L24,16 M11,4 V16" fill="none" stroke="${c}" stroke-width="1.4"/>`, 24)
+    + m('zero_or_more', `<path d="M24,4 L15,10 L24,16" fill="none" stroke="${c}" stroke-width="1.4"/><circle cx="8.5" cy="10" r="3.6" fill="${bg}" stroke="${c}" stroke-width="1.3"/>`, 24);
+}
+const RELATION = new Set(['extension', 'composition', 'aggregation', 'dependency', 'lollipop', 'only_one', 'zero_or_one', 'one_or_more', 'zero_or_more']);
 function markerFor(type, thick, id) {
+  if (RELATION.has(type)) return `url(#${id}-${type})`;
   if (!type || type === 'none' || type === 'arrow_open') return '';
   if (type.includes('circle')) return `url(#${id}-circle)`;
   if (type.includes('cross')) return `url(#${id}-cross)`;
@@ -544,7 +636,43 @@ export async function render(text, options = {}) {
     const out = await renderFlowchart(text, diagram, theme, opts, warnings);
     return { ...out, type: 'flowchart', engine: 'clearflow', warnings };
   }
+  const graphType = GRAPH_TYPES[type];
+  if (graphType && opts.engine !== 'mermaid') {
+    try {
+      const out = await renderFlowchart(text, diagram, theme, opts, warnings, graphType);
+      return { ...out, type: graphType, engine: 'clearflow', warnings };
+    } catch (e) { warnings.length = 0; /* fall back to Mermaid's own drawing */ }
+  }
   return { ...(await renderWithMermaid(text, theme, opts)), type, engine: 'mermaid', warnings: lintSource(text, null) };
+}
+
+const GRAPH_TYPES = { stateDiagram: 'state', 'stateDiagram-v2': 'state', classDiagram: 'class', 'classDiagram-v2': 'class', er: 'er', erDiagram: 'er' };
+
+// State, class and ER diagrams use the same layout and canvas as flowcharts; this maps each
+// Mermaid node onto Clearflow's node model.
+const clean = t => decode(String(t ?? '').replace(/^\\/, '').replace(/<[^>]+>/g, '')).trim();
+function graphNode(dtype, n, m) {
+  if (n.shape === 'note') return { title: clean(n.label), sub: [] };
+  if (dtype === 'state') {
+    if (n.shape === 'noteGroup') return { hiddenGroup: true, title: '' };
+    if (n.shape === 'roundedWithTitle') return { title: clean(n.label) || n.id };
+    if (n.shape === 'note') return { title: clean(n.label), sub: [] };
+    if (['stateStart', 'stateEnd', 'choice', 'fork', 'join'].includes(n.shape)) return { title: '', sub: [] };
+    const desc = (Array.isArray(n.description) ? n.description : n.description ? [n.description] : []).map(clean).filter(Boolean);
+    return { shape: m.shape === 'rect' ? 'rounded' : m.shape, title: m.title && m.title !== n.id ? m.title : clean(n.label) || n.id, sub: m.sub.length ? m.sub : desc, round: true };
+  }
+  if (dtype === 'class') {
+    const ann = (n.annotations || [])[0] || null;
+    return { title: clean(n.label || n.id), annotation: ann, sections: [(n.members || []).map(x => clean(x.text)), (n.methods || []).map(x => clean(x.text))], keepEmpty: false,
+      members: (n.members || []).map(x => clean(x.text)), methods: (n.methods || []).map(x => clean(x.text)) };
+  }
+  if (dtype === 'er') {
+    const attrs = (n.attributes || []).map(a => [a.type, a.name, (a.keys || []).join(','), a.comment ? `"${a.comment}"` : ''].filter((c, i) => c || i < 2));
+    const anyKeys = (n.attributes || []).some(a => (a.keys || []).length);
+    return { title: n.alias || clean(n.label), sections: [attrs], keyCol: anyKeys ? 2 : -1, tintIndex: n.colorIndex || 0,
+      attrs: (n.attributes || []).map(a => [a.type, a.name, ...(a.keys || []).length ? [(a.keys || []).join(',')] : [], ...a.comment ? [`"${a.comment}"`] : []].join(' ')) };
+  }
+  return {};
 }
 
 async function renderWithMermaid(text, theme, opts) {
@@ -574,10 +702,13 @@ async function renderWithMermaid(text, theme, opts) {
   return { svg: out, width, height };
 }
 
-async function renderFlowchart(text, diagram, theme, opts, warnings) {
+async function renderFlowchart(text, diagram, theme, opts, warnings, dtype = 'flowchart') {
   const db = diagram.db;
   const data = db.getData();
-  const direction = (db.getDirection?.() || 'TB').toUpperCase();
+  const dirLine = text.match(/^\s*direction\s+(TB|TD|LR|RL|BT)\s*$/mi)?.[1];
+  const direction = ((dtype === 'flowchart' ? db.getDirection?.() : dirLine) || 'TB').toUpperCase();
+  // ER node ids look like "entity-ORDER-1"; the canvas and the code use the entity name.
+  const nid = id => (dtype === 'er' ? String(id).match(/^entity-(.+)-\d+$/)?.[1] ?? id : id);
   const { nodes: extra } = parseDirectives(text);
   const classes = db.getClasses?.() || new Map();
   const tones = theme.dark ? TONES.dark : TONES.light;
@@ -586,7 +717,11 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
   const byId = new Map();
   const groups = [];
   const leaves = [];
-  for (const n of data.nodes) {
+  // "state X <<choice>>" written after X was first used leaves Mermaid's node as a plain rect.
+  const lateKinds = {};
+  if (dtype === 'state') for (const mm of text.matchAll(/^\s*state\s+(\S+)\s*<<(choice|fork|join)>>\s*$/gmi)) lateKinds[mm[1]] = mm[2].toLowerCase();
+  for (const n0 of data.nodes) {
+    const n = dtype === 'er' ? { ...n0, id: nid(n0.id) } : lateKinds[n0.id] && n0.shape === 'rect' ? { ...n0, shape: lateKinds[n0.id] } : n0;
     const lab = splitLabel(n.label);
     const ex = extra[n.id] || {};
     const styles = [...(n.cssStyles || [])];
@@ -602,6 +737,12 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
       badges: ex.badges || [], status: ex.status || null, styles, children: [],
     };
     if (n.shape === 'icon' || n.shape === 'iconSquare' || n.shape === 'iconCircle' || n.shape === 'iconRounded') m.shape = 'card';
+    if (dtype !== 'flowchart') {
+      Object.assign(m, graphNode(dtype, n, m));
+      if (ex.title) m.title = ex.title;
+      if (ex.sub) m.sub = [ex.sub];
+      m.horizontalFlow = direction === 'LR' || direction === 'RL';
+    }
     byId.set(n.id, m);
     (m.isGroup ? groups : leaves).push(m);
   }
@@ -626,6 +767,7 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
 
   // ELK graph
   const toElk = m => {
+    if (m.isGroup && m.hiddenGroup) return { id: m.id, layoutOptions: { 'elk.padding': '[top=4,left=4,bottom=4,right=4]' }, children: m.children.map(toElk) };
     if (m.isGroup) {
       return {
         id: m.id,
@@ -640,9 +782,15 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const lab = splitLabel(e.label).title ? String(e.label).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').trim() : '';
     const label = decode(lab);
     const lw = label ? textWidth(label, 12, 500) + 14 : 0;
+    const rel = dtype === 'class' || dtype === 'er';
+    const endLabels = dtype === 'class' ? [clean(e.startLabelRight), clean(e.endLabelLeft)] : ['', ''];
+    const noteEdge = /note-edge/.test(e.classes || '') || [e.start, e.end].some(x => byId.get(nid(x))?.shape === 'note');
+    if (dtype !== 'flowchart') return { id: 'e' + i, idx: i, src: nid(e.start), dst: nid(e.end), label, lw, type: noteEdge ? 'none' : rel ? e.arrowTypeEnd : (e.arrowTypeEnd || 'arrow_point'), startType: rel ? e.arrowTypeStart : 'none',
+      dotted: noteEdge || e.pattern === 'dashed' || e.pattern === 'dotted', note: noteEdge, thick: false, invisible: false, styles: [], endLabels };
     return { id: 'e' + i, idx: i, src: e.start, dst: e.end, label, lw, type: e.arrowTypeEnd || e.type, startType: e.arrowTypeStart, pattern: e.pattern || e.stroke, thick: (e.thickness || e.stroke) === 'thick', dotted: (e.pattern || e.stroke) === 'dotted', invisible: e.stroke === 'invisible' || e.pattern === 'invisible', styles: e.style || [] };
   });
   const edgePairs = edges.map(e => [e.src, e.dst]);
+  const noteEdges = edges.filter(e => e.note).map(e => e.idx);
   for (let i = edges.length - 1; i >= 0; i--) if (!byId.has(edges[i].src) || !byId.has(edges[i].dst)) edges.splice(i, 1);
 
   const graph = {
@@ -742,8 +890,8 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     }
     if (pts.length > 1) {
       // ELK routes to the bounding box; pull the ends onto round, diamond and slanted outlines.
-      if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(s.kind)) pts[0] = snapToOutline(s, pts[0], pts[1]);
-      if (['diamond', 'circle', 'hexagon', 'slant', 'flag'].includes(t.kind)) pts[pts.length - 1] = snapToOutline(t, pts[pts.length - 1], pts[pts.length - 2]);
+      if (ROUND_ENDS.includes(s.kind)) pts[0] = snapToOutline(s, pts[0], pts[1]);
+      if (ROUND_ENDS.includes(t.kind)) pts[pts.length - 1] = snapToOutline(t, pts[pts.length - 1], pts[pts.length - 2]);
     }
     if (!labelPos && e.label) {
       // Middle of the longest segment.
@@ -770,10 +918,10 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
   const id = 'ps' + (++uid);
   const strokeW = 1.3;
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}" font-family='${theme.font}' role="img" aria-label="Diagram">`;
-  svg += `<defs>${markerDefs(theme, id)}${theme.shadow ? `<filter id="ps-shadow" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="${theme.shadow}" flood-opacity="1"/></filter>` : ''}</defs>`;
+  svg += `<defs>${markerDefs(theme, id)}${dtype === 'flowchart' ? '' : relationMarkers(theme, id)}${theme.shadow ? `<filter id="ps-shadow" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="${theme.shadow}" flood-opacity="1"/></filter>` : ''}</defs>`;
   if (opts.embedFont) svg += `<style>${opts.embedFont}</style>`;
   if (opts.background) svg += `<rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${theme.bg}"/>`;
-  const sortedGroups = [...groups].filter(g => g.w).sort((a, b) => depthOf(a) - depthOf(b));
+  const sortedGroups = [...groups].filter(g => g.w && !g.hiddenGroup).sort((a, b) => depthOf(a) - depthOf(b));
   for (const g of sortedGroups) svg += drawGroup(g, theme, iconMap);
   svg += `<g class="ps-edges" fill="none" stroke="${theme.edge}" stroke-linecap="round" stroke-linejoin="round">`;
   for (const e of drawnEdges) {
@@ -797,18 +945,32 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const { x, y } = e.labelPos;
     svg += `<g class="ps-edge-label" data-edge="${e.idx}"><rect x="${r(x - e.lw / 2)}" y="${r(y - 10)}" width="${r(e.lw)}" height="20" rx="10" fill="${theme.edgeLabelBg}" stroke="${theme.dark ? theme.nodeStroke : theme.nodeStroke}" stroke-width="0.8"/><text x="${r(x)}" y="${r(y + 4.2)}" text-anchor="middle" font-size="12" font-weight="500" fill="${theme.edgeText}">${esc(e.label)}</text></g>`;
   }
+  for (const e of drawnEdges) {
+    if (!e.endLabels || e.invisible) continue;
+    e.endLabels.forEach((t, end) => {
+      if (!t) return;
+      const a = end ? e.pts[e.pts.length - 1] : e.pts[0], b = end ? e.pts[e.pts.length - 2] : e.pts[1];
+      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+      const x = a.x + ux * 26 - uy * 11, y = a.y + uy * 26 + ux * 11;
+      svg += `<text x="${r(x)}" y="${r(y + 4)}" text-anchor="middle" font-size="11.5" font-weight="500" fill="${theme.edgeText}" paint-order="stroke" stroke="${theme.bg}" stroke-width="3">${esc(t)}</text>`;
+    });
+  }
   svg += '</svg>';
 
-  warnings.push(...lintSource(text, { nodes: leaves, groups, edges }), ...lintLayout(drawnEdges, leaves));
+  const lintNodes = leaves.filter(m => !['start', 'end', 'choice', 'bar', 'note'].includes(m.kind));
+  // Start/end dots and bars count as boxes for density; notes and their dotted lines do not.
+  const lintEdges = edges.filter(e => !e.note);
+  warnings.push(...lintSource(text, { nodes: leaves.filter(m => m.kind !== 'note'), groups: groups.filter(g => !g.hiddenGroup), edges: lintEdges }), ...lintLayout(drawnEdges, lintNodes));
   // Where everything ended up, for the editor's drag and drop.
   const boxes = {};
   for (const m of byId.values()) {
     if (m.ax === undefined || !m.w) continue;
     boxes[m.id] = { x: m.ax, y: m.ay, w: m.w, h: m.h, group: m.isGroup, parent: m.parent && byId.has(m.parent) ? m.parent : null, pinned: moved.has(m.id) && !m.isGroup,
-      title: m.title, sub: m.sub, kind: m.kind || null, shape: m.shape, icon: m.icon, badges: m.badges, status: m.status, empty: m.isGroup && !m.children.length };
+      title: m.title, sub: m.sub, kind: m.kind || null, shape: m.shape, icon: m.icon, badges: m.badges, status: m.status, empty: m.isGroup && !m.children.length,
+      hidden: !!m.hiddenGroup, annotation: m.annotation || null, members: m.members, methods: m.methods, attrs: m.attrs };
   }
-  const lines = drawnEdges.map(e => ({ idx: e.idx, src: e.src, dst: e.dst, label: e.label, pts: e.pts, labelPos: e.labelPos, lw: e.lw, dotted: e.dotted, thick: e.thick, end: e.type, start: e.startType }));
-  return { svg, width, height, layout: { x: vx, y: vy, boxes, lines, edgePairs } };
+  const lines = drawnEdges.map(e => ({ idx: e.idx, src: e.src, dst: e.dst, label: e.label, pts: e.pts, labelPos: e.labelPos, lw: e.lw, dotted: e.dotted, thick: e.thick, end: e.type, start: e.startType, note: !!e.note, endLabels: e.endLabels }));
+  return { svg, width, height, layout: { x: vx, y: vy, boxes, lines, edgePairs, noteEdges } };
 }
 
 /** Readability checks without drawing anything. */

@@ -68,12 +68,16 @@
   .pal-tool { cursor: pointer; color: var(--ink-muted); }
   .pal-item:hover, .pal-tool:hover { background: var(--surface-hover); }
   .pal-item svg, .pal-tool svg { width: 20px; height: 20px; }
+  .palette [hidden] { display: none; }
   .pal-sep { height: 1px; background: var(--line); margin: 3px 4px; }
   .ghost { position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -50%); padding: 10px 18px; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1.5px solid var(--focus); border-radius: 10px; box-shadow: var(--shadow-overlay); opacity: 0.9; white-space: nowrap; }
   .ghost.diamond { border-radius: 4px; transform: translate(-50%, -50%); }
   .ghost.stadium, .ghost.circle { border-radius: 999px; }
   .ghost.group { border-style: dashed; padding: 22px 40px; background: transparent; }
   .empty-hint { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); max-width: 340px; text-align: center; color: var(--ink-muted); font-size: 13px; line-height: 19px; pointer-events: none; }
+  .hint-types { display: flex; gap: 6px; justify-content: center; margin-top: 12px; pointer-events: auto; flex-wrap: wrap; }
+  .hint-types .lw-chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  .inspector textarea.lw-input { height: auto; min-height: 92px; padding: 6px 8px; font: 12.5px/18px var(--font-mono); resize: vertical; }
   .empty-hint b { display: block; color: var(--ink); font-size: 15px; margin-bottom: 6px; }
   .inspector { position: absolute; right: var(--space-3); top: var(--space-3); width: 264px; max-height: calc(100% - 70px); overflow: auto; background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-overlay); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); z-index: 3; cursor: default; box-sizing: border-box; }
   .inspector .lw-field { display: flex; flex-direction: column; gap: 4px; }
@@ -174,22 +178,31 @@
     <div class="stage" id="stage">
       <div class="canvas" id="canvas"></div>
       <div class="palette" id="palette" aria-label="Shapes">
-        <button class="pal-item" data-add="square" title="Box (drag onto the canvas, or click)" aria-label="Box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/></svg></button>
-        <button class="pal-item" data-add="round" title="Rounded box (drag onto the canvas, or click)" aria-label="Rounded box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="5"/></svg></button>
-        <button class="pal-item" data-add="stadium" title="Start / end (drag onto the canvas, or click)" aria-label="Start / end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/></svg></button>
-        <button class="pal-item" data-add="diamond" title="Decision (drag onto the canvas, or click)" aria-label="Decision"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 L21 12 L12 21 L3 12 Z"/></svg></button>
-        <button class="pal-item" data-add="cylinder" title="Database (drag onto the canvas, or click)" aria-label="Database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 6.5 A7 2.5 0 0 1 19 6.5 V17.5 A7 2.5 0 0 1 5 17.5 Z"/><path d="M5 6.5 A7 2.5 0 0 0 19 6.5"/></svg></button>
-        <button class="pal-item" data-add="circle" title="Circle (drag onto the canvas, or click)" aria-label="Circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/></svg></button>
-        <button class="pal-item" data-add="hexagon" title="Hexagon (drag onto the canvas, or click)" aria-label="Hexagon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 5 H17 L21 12 L17 19 H7 L3 12 Z"/></svg></button>
-        <button class="pal-item" data-add="lean_r" title="Input / output (drag onto the canvas, or click)" aria-label="Input / output"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 6 H22 L17 18 H2 Z"/></svg></button>
-        <button class="pal-item" data-add="subroutine" title="Subroutine (drag onto the canvas, or click)" aria-label="Subroutine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M6.5 6 V18 M17.5 6 V18"/></svg></button>
-        <span class="pal-sep"></span>
-        <button class="pal-item" data-add="group" title="Group (drag onto the canvas, or click)" aria-label="Group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3" stroke-dasharray="3 2.4"/><path d="M5.5 8 H11"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="square" title="Box (drag onto the canvas, or click)" aria-label="Box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="round" title="Rounded box (drag onto the canvas, or click)" aria-label="Rounded box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="5"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="stadium" title="Start / end (drag onto the canvas, or click)" aria-label="Start / end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="diamond" title="Decision (drag onto the canvas, or click)" aria-label="Decision"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 L21 12 L12 21 L3 12 Z"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="cylinder" title="Database (drag onto the canvas, or click)" aria-label="Database"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5 6.5 A7 2.5 0 0 1 19 6.5 V17.5 A7 2.5 0 0 1 5 17.5 Z"/><path d="M5 6.5 A7 2.5 0 0 0 19 6.5"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="circle" title="Circle (drag onto the canvas, or click)" aria-label="Circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="hexagon" title="Hexagon (drag onto the canvas, or click)" aria-label="Hexagon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 5 H17 L21 12 L17 19 H7 L3 12 Z"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="lean_r" title="Input / output (drag onto the canvas, or click)" aria-label="Input / output"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M7 6 H22 L17 18 H2 Z"/></svg></button>
+        <button class="pal-item" data-for="flowchart" data-add="subroutine" title="Subroutine (drag onto the canvas, or click)" aria-label="Subroutine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M6.5 6 V18 M17.5 6 V18"/></svg></button>
+        <span class="pal-sep" data-for="flowchart"></span>
+        <button class="pal-item" data-for="flowchart" data-add="group" title="Group (drag onto the canvas, or click)" aria-label="Group"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="3" stroke-dasharray="3 2.4"/><path d="M5.5 8 H11"/></svg></button>
+
+        <button class="pal-item" data-for="state" data-add="st-state" title="State (drag onto the canvas, or click)" aria-label="State" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="5"/></svg></button>
+        <button class="pal-item" data-for="state" data-add="st-start" title="Start (drag onto the canvas, or click)" aria-label="Start" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg></button>
+        <button class="pal-item" data-for="state" data-add="st-end" title="End (drag onto the canvas, or click)" aria-label="End" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg></button>
+        <button class="pal-item" data-for="state" data-add="st-choice" title="Choice (drag onto the canvas, or click)" aria-label="Choice" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 5 L19 12 L12 19 L5 12 Z"/></svg></button>
+        <button class="pal-item" data-for="state" data-add="st-fork" title="Fork / join (drag onto the canvas, or click)" aria-label="Fork / join" hidden><svg viewBox="0 0 24 24"><rect x="3" y="10.5" width="18" height="3.5" rx="1.75" fill="currentColor"/></svg></button>
+        <button class="pal-item" data-for="state" data-add="st-group" title="Composite state (drag onto the canvas, or click)" aria-label="Composite state" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="4" stroke-dasharray="3 2.4"/><path d="M5.5 8 H11"/></svg></button>
+        <button class="pal-item" data-for="class" data-add="cl-class" title="Class (drag onto the canvas, or click)" aria-label="Class" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9 H21 M3 14.5 H21"/></svg></button>
+        <button class="pal-item" data-for="er" data-add="er-entity" title="Entity (table) (drag onto the canvas, or click)" aria-label="Entity (table)" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9 H21"/><path d="M6 12.5 H11 M6 16 H11 M14 12.5 H18 M14 16 H18" stroke-width="1.3"/></svg></button>
         <span class="pal-sep"></span>
         <button class="pal-tool" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 L4 9 L9 4"/><path d="M4 9 H14 A6 6 0 0 1 14 21 H11"/></svg></button>
         <button class="pal-tool" id="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14 L20 9 L15 4"/><path d="M20 9 H10 A6 6 0 0 0 10 21 H13"/></svg></button>
       </div>
-      <div class="empty-hint" id="empty-hint" hidden><b>Start drawing</b>Drag a shape from the left onto the canvas, or double-click anywhere. Drag from the dots on a box to connect it. The Mermaid code is written for you.</div>
+      <div class="empty-hint" id="empty-hint" hidden><b>Start drawing</b>Drag a shape from the left onto the canvas, or double-click anywhere. Drag from the dots on a box to connect it. The Mermaid code is written for you.<div class="hint-types" id="hint-types"><button class="lw-chip" data-type="flowchart">Flowchart</button><button class="lw-chip" data-type="state">State</button><button class="lw-chip" data-type="class">Class</button><button class="lw-chip" data-type="er">Data model</button></div></div>
       <div class="inspector" id="inspector" hidden></div>
       <input class="lw-input inline-edit" id="inline" hidden aria-label="Rename">
       <span class="busy" id="busy" hidden>Drawing…</span>
@@ -332,7 +345,7 @@ async function draw(positions) {
   if (!positions) $('busy').hidden = false;
   const text = src.value;
   try {
-    if (!text.trim()) { canvas.innerHTML = ''; last = null; showChecks([]); $('err').hidden = true; $('empty-hint').hidden = false; $('palette').hidden = false; select(null); return; }
+    if (!text.trim()) { canvas.innerHTML = ''; last = null; showChecks([]); $('err').hidden = true; $('empty-hint').hidden = false; showPalette('flowchart'); select(null); return; }
     const res = await P.render(text, { iconResolver, positions, interactive: true, background: false });
     paintCanvasBg(text);
     if (my !== drawing) return;
@@ -342,7 +355,8 @@ async function draw(positions) {
     const first = !canvas.firstChild;
     canvas.innerHTML = res.svg;
     $('unpin').hidden = !/^\s*%%\s*[\w.-]+\s*:.*\bat=/m.test(text);
-    $('palette').hidden = res.type !== 'flowchart';
+    adapt(res);
+    showPalette(res.type);
     paintOverlay(); if (!positions) refreshSelection();
     $('err').hidden = true; updateGutter();
     showChecks(res.warnings);
@@ -398,12 +412,24 @@ stage.addEventListener('wheel', e => { e.preventDefault(); const r = stage.getBo
 // ---------- canvas: select, move, connect, add ----------
 // The drawing is also the editor: drag boxes, drag from a box's handle to connect it, drop shapes
 // from the palette, double-click to rename. Every change is written into the Mermaid code.
-const E = P.Edit;
+// Flowcharts are edited by Clearflow.Edit; state, class and ER diagrams by Clearflow.Graph.
+const G = P.Graph, DRAWABLE = ['flowchart', 'state', 'class', 'er'];
+let E = P.Edit;
 let drag = null, move = null, link = null, sel = null, hover = null;
-const editable = () => !!(last && last.layout && last.type === 'flowchart' && last.text === src.value);
+const kindOf = () => (last && DRAWABLE.includes(last.type) ? last.type : 'flowchart');
+const isFlow = () => kindOf() === 'flowchart';
+function adapt(res) { E = G.adapter(res.type) || P.Edit; if (E !== P.Edit) G.setLayout(res.layout); }
+function showPalette(type) {
+  const t = DRAWABLE.includes(type) ? type : null;
+  $('palette').hidden = !t;
+  for (const b of document.querySelectorAll('#palette [data-for]')) b.hidden = b.dataset.for !== t;
+  for (const c of document.querySelectorAll('#hint-types .lw-chip')) c.setAttribute('aria-pressed', String(c.dataset.type === (t || 'flowchart')));
+}
+const editable = () => !!(last && last.layout && DRAWABLE.includes(last.type) && last.text === src.value);
+const TINY = ['start', 'end', 'choice', 'bar'];
 const LB = () => last.layout.boxes;
 const inField = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
-const DEFAULT_LABEL = { square: 'Step', round: 'Step', stadium: 'Start', diamond: 'Decision?', cylinder: 'Database', circle: 'Event', hexagon: 'Prepare', lean_r: 'Input', subroutine: 'Subprocess', group: 'Group' };
+const DEFAULT_LABEL = { 'st-state': 'State', 'st-start': 'State', 'st-end': 'State', 'st-choice': '', 'st-fork': '', 'st-group': 'Composite', 'cl-class': 'Class', 'er-entity': 'ENTITY', square: 'Step', round: 'Step', stadium: 'Start', diamond: 'Decision?', cylinder: 'Database', circle: 'Event', hexagon: 'Prepare', lean_r: 'Input', subroutine: 'Subprocess', group: 'Group' };
 
 function diagramPoint(e) {
   const r = stage.getBoundingClientRect(), L = last?.layout || { x: 0, y: 0 };
@@ -471,7 +497,7 @@ function paintOverlay() {
 
 // ---------- pointer ----------
 stage.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.target.closest('.zoom, .palette, .inspector, .inline-edit')) return;
+  if (e.button !== 0 || e.target.closest('.zoom, .palette, .inspector, .inline-edit, .hint-types')) return;
   closeInline(true);
   const h = editable() && e.target.closest('.cf-handle');
   if (h) {
@@ -557,7 +583,8 @@ function endMove() {
   for (const [id, p] of Object.entries(m.pos)) text = E.setNodeKey(text, id, 'at', `${p.x},${p.y}`);
   if (m.kind === 'node' && m.target !== undefined) {
     const cur = m.snap[m.ids[0]].parent || null;
-    if (m.target !== cur) {
+    if (m.target !== cur && !isFlow()) toast('Moved. To put it in or take it out of a group, change the code.');
+    else if (m.target !== cur) {
       if (new E.FlowDoc(text).ok) text = E.setNodeGroup(text, m.ids[0], m.target, parents(m.snap));
       else toast('Moved, but the group did not change: part of the code is written in a way the canvas cannot rewrite.');
     }
@@ -570,11 +597,17 @@ async function endLink(e) {
   const l = link; link = null; stage.classList.remove('linking');
   const p = diagramPoint(e);
   if (l.to) {
-    await commit(E.addEdge(src.value, l.from, l.to));
-    select({ type: 'edge', id: last.layout.edgePairs.length - 1 });
+    const t = E.addEdge(src.value, l.from, l.to);
+    if (t === src.value) { toast('Lines can only leave a start dot, and only arrive at an end dot.'); return paintOverlay(); }
+    await commit(t);
+    const pairs = last.layout.edgePairs;
+    let j = pairs.length - 1;
+    for (let i = pairs.length - 1; i >= 0; i--) if (pairs[i][0] === l.from && pairs[i][1] === l.to) { j = i; break; }
+    select({ type: 'edge', id: j });
   } else if (Math.hypot(p.x - l.p0.x, p.y - l.p0.y) * view.k > 40) {
     // Let go on empty canvas: make a new box there, already connected.
-    const r = E.addNode(src.value, { label: 'Step', group: groupAt(p), at: p });
+    if (LB()[l.from]?.kind === 'end') return paintOverlay();
+    const r = newBox(src.value, defaultKind(), p);
     await commit(E.addEdge(r.text, l.from, r.id));
     select({ type: 'node', id: r.id }); rename({ type: 'node', id: r.id });
   } else paintOverlay();
@@ -584,9 +617,27 @@ async function endLink(e) {
 async function ensureFlow() {
   if (editable()) return true;
   if (!src.value.trim()) { await commit('flowchart LR\n'); return editable(); }
-  if (last && last.type !== 'flowchart') toast('Drawing works on flowcharts. Edit this diagram in the code.');
+  if (last && !DRAWABLE.includes(last.type)) toast('Drawing works on flowcharts, state, class and data model diagrams. Edit this one in the code.');
   else toast('Fix the error in the code first.');
   return false;
+}
+// A new start (end) dot goes just above (below) its state, where a person would put it.
+async function pinTerminal(id, kind) {
+  const b = LB()[id]; if (!b) return;
+  const t = `${b.parent || 'root'}_${kind.slice(3)}`, tb = LB()[t];
+  if (!tb || tb.pinned) return;
+  const y = kind === 'st-start' ? b.y - 50 : b.y + b.h + 50;
+  await commit(E.setNodeKey(src.value, t, 'at', `${Math.round(b.x + b.w / 2)},${Math.round(y)}`));
+}
+const defaultKind = () => ({ flowchart: 'square', state: 'st-state', class: 'cl-class', er: 'er-entity' })[kindOf()];
+// A new box of the given palette kind at diagram point p (inside the group under p, if any).
+function newBox(text, kind, p) {
+  const g = p ? groupAt(p) : null;
+  if (kind === 'group') return E.addGroup(text, { title: 'Group', at: p, parent: g });
+  if (kind === 'st-group') return E.addGroup(text, { title: 'Composite', at: p, parent: g });
+  if (kind.startsWith('st-')) return E.addNode(text, { label: DEFAULT_LABEL[kind], kind: kind.slice(3), group: g, at: p });
+  if (kind === 'cl-class' || kind === 'er-entity') return E.addNode(text, { label: DEFAULT_LABEL[kind], at: p });
+  return E.addNode(text, { label: DEFAULT_LABEL[kind] || 'Step', shape: kind, group: g, at: p });
 }
 async function addAt(kind, p) {
   if (!await ensureFlow()) return;
@@ -595,20 +646,21 @@ async function addAt(kind, p) {
     p = diagramPoint({ clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
     for (let i = 0; i < 12 && Object.values(LB()).some(b => !b.group && inside(b, p, 30)); i++) p.y += 90;
   }
-  const g = groupAt(p);
-  const r = kind === 'group'
-    ? E.addGroup(src.value, { title: 'Group', at: p, parent: g })
-    : E.addNode(src.value, { label: DEFAULT_LABEL[kind] || 'Step', shape: kind, group: g, at: p });
+  const onto = (kind === 'st-start' || kind === 'st-end') && boxAt(p);
+  if (onto && !TINY.includes(LB()[onto].kind)) { await commit(E.addTerminal(src.value, onto, kind.slice(3))); await pinTerminal(onto, kind); return select({ type: 'node', id: onto }); }
+  const r = newBox(src.value, kind, p);
   await commit(r.text);
-  const what = { type: kind === 'group' ? 'group' : 'node', id: r.id };
-  select(what); rename(what);
+  if (kind === 'st-start' || kind === 'st-end') await pinTerminal(r.id, kind);
+  const what = { type: kind === 'group' || kind === 'st-group' ? 'group' : 'node', id: r.id };
+  select(what);
+  if (!['st-choice', 'st-fork'].includes(kind)) rename(what);
 }
 let pal = null;
 for (const b of document.querySelectorAll('.pal-item')) {
   b.addEventListener('pointerdown', e => { if (e.button !== 0) return; e.preventDefault(); pal = { kind: b.dataset.add, sx: e.clientX, sy: e.clientY, moved: false }; b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointermove', e => {
     if (!pal) return;
-    if (!pal.moved && Math.hypot(e.clientX - pal.sx, e.clientY - pal.sy) > 4) { pal.moved = true; $('ghost').hidden = false; $('ghost').className = 'ghost ' + pal.kind; $('ghost').textContent = DEFAULT_LABEL[pal.kind]; }
+    if (!pal.moved && Math.hypot(e.clientX - pal.sx, e.clientY - pal.sy) > 4) { pal.moved = true; $('ghost').hidden = false; $('ghost').className = 'ghost ' + pal.kind; $('ghost').textContent = DEFAULT_LABEL[pal.kind] || ''; }
     if (pal.moved) { $('ghost').style.left = e.clientX + 'px'; $('ghost').style.top = e.clientY + 'px'; }
   });
   b.addEventListener('pointerup', e => {
@@ -630,7 +682,7 @@ stage.addEventListener('dblclick', e => {
   if (hit) return rename({ type: 'edge', id: Number(hit.dataset.edge) });
   const g = groupAt(p);
   if (g && p.y < LB()[g].y + 34) return rename({ type: 'group', id: g });
-  addAt('square', p);
+  addAt(defaultKind(), p);
 });
 
 // ---------- renaming in place ----------
@@ -646,7 +698,7 @@ function rename(what) {
     ({ x: cx, y: cy } = toStage(pt.x, pt.y)); w = 160; value = l.label || '';
   } else {
     const b = LB()[what.id];
-    if (!b) return;
+    if (!b || TINY.includes(b.kind)) return;
     const s = toStage(b.x, b.y);
     w = Math.max(140, b.w * view.k); cx = s.x + b.w * view.k / 2;
     cy = what.type === 'group' ? s.y + 18 * view.k : s.y + b.h * view.k / 2;
@@ -666,7 +718,15 @@ function closeInline(save) {
   if (what.type === 'edge') return edgeChange(what.id, { label: v });
   const b = LB()[what.id];
   if (!b) return;
+  if (E.rename) return renameBox(what.id, v);
   commit(what.type === 'group' ? E.setNodeText(src.value, what.id, v || what.id) : E.setNodeText(src.value, what.id, v || what.id, (b.sub || []).join(' ')));
+}
+// Class and entity names are their ids, so renaming rewrites every mention and keeps it selected.
+async function renameBox(id, title) {
+  const r = E.rename(src.value, id, title);
+  if (r.text === src.value) { if (title && G.nameFrom(title, id) !== id) toast('That name is already used.'); return; }
+  await commit(r.text);
+  select({ type: 'node', id: r.id });
 }
 $('inline').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); closeInline(true); } else if (e.key === 'Escape') { e.preventDefault(); closeInline(false); } e.stopPropagation(); });
 $('inline').addEventListener('blur', () => closeInline(true));
@@ -683,12 +743,12 @@ function refreshSelection() {
   if (!$('inspector').contains(document.activeElement)) showInspector();
 }
 function structural() {
-  if (new E.FlowDoc(src.value).ok) return true;
+  if (!isFlow() || new E.FlowDoc(src.value).ok) return true;
   toast('Part of the code is written in a way the canvas cannot rewrite. Make this change in the code.');
   return false;
 }
 function edgesOk() {
-  if (new E.FlowDoc(src.value).matches(last.layout.edgePairs)) return true;
+  if (isFlow() ? new E.FlowDoc(src.value).matches(last.layout.edgePairs) : E.ok(src.value)) return true;
   toast('This line is written in a way the canvas cannot rewrite. Change it in the code.');
   return false;
 }
@@ -717,6 +777,8 @@ const MM_SHAPE = { rect: 'square', squareRect: 'square', rounded: 'round', stadi
 function field(label, control) { const f = document.createElement('label'); f.className = 'lw-field'; f.innerHTML = `<span class="lw-field-label"></span>`; f.firstChild.textContent = label; f.append(control); return f; }
 function input(value, onInput, placeholder = '') { const i = document.createElement('input'); i.className = 'lw-input'; i.value = value || ''; i.placeholder = placeholder; let t; i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => onInput(i.value), 450); }); i.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { clearTimeout(t); onInput(i.value); } }); return i; }
 function choose(options, value, onChange) { const s = document.createElement('select'); s.className = 'lw-input'; for (const [v, t] of options) s.add(new Option(t, v)); s.value = value; s.onchange = () => onChange(s.value); return s; }
+function area(value, onInput, placeholder = '') { const i = document.createElement('textarea'); i.className = 'lw-input'; i.value = value || ''; i.placeholder = placeholder; i.spellcheck = false; let t; i.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => onInput(i.value), 600); }); i.addEventListener('keydown', e => e.stopPropagation()); i.addEventListener('blur', () => { clearTimeout(t); onInput(i.value); }); return i; }
+function hint(text) { const p = document.createElement('p'); p.className = 'hint'; p.textContent = text; return p; }
 function button(text, onClick, cls = 'lw-btn-ghost') { const b = document.createElement('button'); b.className = 'lw-btn lw-btn-sm ' + cls; b.textContent = text; b.onclick = onClick; return b; }
 function showInspector() {
   const box = $('inspector');
@@ -725,6 +787,7 @@ function showInspector() {
   box.hidden = false;
   const head = document.createElement('div'); head.className = 'insp-head'; box.append(head);
   const actions = document.createElement('div'); actions.className = 'insp-actions';
+  if (!isFlow()) { graphInspector(box, head, actions); box.append(actions); return; }
   if (sel.type === 'node') {
     const b = LB()[sel.id], id = sel.id;
     head.textContent = 'Box · ' + id;
@@ -766,6 +829,63 @@ function showInspector() {
     actions.append(button('Show in code', showInCode), button('Remove group', deleteSel, 'lw-btn-danger'));
   }
   box.append(actions);
+}
+
+// State, class and data model diagrams.
+const TINY_NAMES = { start: 'Start', end: 'End', choice: 'Choice', bar: 'Fork / join' };
+function graphInspector(box, head, actions) {
+  const type = kindOf(), id = sel.id, text = () => src.value;
+  const del = () => button('Delete', deleteSel, 'lw-btn-danger'), code = () => button('Show in code', showInCode);
+  if (sel.type === 'edge') {
+    const l = last.layout.lines.find(x => x.idx === id);
+    head.textContent = `Line · ${l.src} → ${l.dst}`;
+    if (l.note) { box.append(hint('This dotted line joins a note to its box. Change it in the code.')); actions.append(code()); return; }
+    if (type === 'state') {
+      box.append(field('Label', input(l.label, v => edgeChange(id, { label: v.trim() }), 'What triggers it')));
+      actions.append(button('Reverse', () => edgeChange(id, { reverse: true })), code(), del());
+      return;
+    }
+    const info = E.edgeInfo(text(), id);
+    if (!info) { box.append(hint('This line is written in a way the canvas cannot rewrite. Change it in the code.')); actions.append(code()); return; }
+    box.append(field('Label', input(info.label, v => edgeChange(id, { label: v.trim() }), type === 'er' ? 'For example: places' : 'Optional')));
+    if (type === 'class') {
+      box.append(field('Relation', choose(Object.entries(G.CLASS_RELATIONS).map(([k, r]) => [k, r.name]), info.rel, v => edgeChange(id, { rel: v }))));
+      box.append(field(`Count at ${info.tail}`, input(info.tailCard, v => edgeChange(id, { tailCard: v.trim() }), 'e.g. 1')));
+      box.append(field(`Count at ${info.head}`, input(info.headCard, v => edgeChange(id, { headCard: v.trim() }), 'e.g. 0..*')));
+    } else {
+      const cards = Object.entries(G.ER_CARDS).map(([k, c]) => [k, c.name]);
+      box.append(field(`Each ${info.b} has`, choose(cards, info.aCard, v => edgeChange(id, { aCard: v }))), hint(`…of ${info.a}`));
+      box.append(field(`Each ${info.a} has`, choose(cards, info.bCard, v => edgeChange(id, { bCard: v }))), hint(`…of ${info.b}`));
+      box.append(field('Line', choose([['1', 'Solid (identifying)'], ['0', 'Dashed (non-identifying)']], info.identifying ? '1' : '0', v => edgeChange(id, { identifying: v === '1' }))));
+    }
+    actions.append(button('Reverse', () => edgeChange(id, { reverse: true })), code(), del());
+    return;
+  }
+  const b = LB()[id];
+  if (sel.type === 'group') {
+    head.textContent = 'Composite state · ' + id;
+    box.append(field('Title', input(b.title, v => commit(E.setNodeText(text(), id, v.trim() || id)))));
+    box.append(hint('Drop new states inside it to add them to it. Its states are written inside its { } block in the code.'));
+    actions.append(code(), button('Remove', deleteSel, 'lw-btn-danger'));
+    return;
+  }
+  if (TINY.includes(b.kind)) { head.textContent = TINY_NAMES[b.kind]; actions.append(code(), del()); return; }
+  if (type === 'state') {
+    head.textContent = 'State · ' + id;
+    const title = input(b.title, () => commit(E.setNodeText(text(), id, title.value.trim() || id, sub.value)));
+    const sub = input((b.sub || []).join(' '), () => commit(E.setNodeText(text(), id, title.value.trim() || id, sub.value)), 'Optional description');
+    box.append(field('Name', title), field('Description', sub));
+  } else {
+    head.textContent = (type === 'class' ? 'Class · ' : 'Entity · ') + id;
+    box.append(field('Name', input(id, v => renameBox(id, v))));
+    const body = E.bodyOf(text(), id);
+    let ann = null;
+    if (type === 'class') box.append(field('Stereotype', ann = input(body.annotation, () => save(), 'e.g. interface, abstract')));
+    const rows = area(body.rows.join('\n'), () => save(), type === 'class' ? '+String name\n+eat() void' : 'int id PK\nstring name\nint customer_id FK');
+    box.append(field(type === 'class' ? 'Members and methods (one per line)' : 'Columns: type name [PK, FK, UK] (one per line)', rows));
+    function save() { commit(E.setBody(text(), id, { annotation: ann ? ann.value : '', rows: rows.value.split('\n') })); }
+  }
+  actions.append(code(), del());
 }
 
 // ---------- applying changes ----------
@@ -810,6 +930,12 @@ document.addEventListener('keydown', e => {
   else if (mod && k === 'z') { e.preventDefault(); undo(e.shiftKey ? 'redo' : 'undo'); }
   else if (mod && k === 'y') { e.preventDefault(); undo('redo'); }
 });
+
+for (const c of document.querySelectorAll('#hint-types .lw-chip')) c.onclick = async () => {
+  if (last?.layout && Object.keys(last.layout.boxes).length) return;
+  await commit(G.HEADERS[c.dataset.type] + '\n');
+  showPalette(c.dataset.type);
+};
 
 // ---------- code pane on or off ----------
 function setCode(on) {

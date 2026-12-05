@@ -22,6 +22,10 @@ hard to read. Nothing leaves your computer.
   and keeps the code and the canvas in step both ways: change either one. Hide the code with
   **Code** in the top bar, and copy the result with **Export → Copy Mermaid code** (or **Copy plain
   Mermaid** without Clearflow's extras) to paste into GitHub, docs or an AI chat.
+  Drawing works for **flowcharts, state diagrams, class diagrams and data models (ER)**: the
+  palette changes with the diagram type (states, start/end dots, choices, forks and composite
+  states; classes with members and relations; tables with columns and crow's-foot cardinality).
+  On an empty canvas, pick the type under *Start drawing*.
 - **Command line**: `clearflow render`, `clearflow check`, `clearflow icons`, `clearflow edit`.
 - **Claude skill** (`skill/clearflow-diagrams`): makes Claude plan diagrams properly and hand you
   a rendered picture instead of raw Mermaid.
@@ -61,8 +65,8 @@ Style options: `--theme paper|ink|blueprint|print`, `--layout layered|tree|radia
 ## Writing diagrams
 
 Clearflow takes standard Mermaid, so your files keep working on GitHub and everywhere else.
-Flowcharts are drawn by Clearflow; sequence, ER, class, state, Gantt and other diagram types are
-drawn by Mermaid with the Clearflow theme.
+Flowcharts, state, class and ER diagrams are drawn by Clearflow (and can be moved and edited on
+the canvas); sequence, Gantt and other diagram types are drawn by Mermaid with the Clearflow theme.
 
 The extras live in `%%` comment lines, which plain Mermaid ignores:
 

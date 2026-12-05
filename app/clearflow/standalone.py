@@ -11,11 +11,11 @@ from pathlib import Path
 from . import __version__, icons
 
 STATIC = Path(__file__).parent / "static"
-CORE_ORDER = ("themes.js", "lint.js", "clearflow.js", "flowedit.js")
+CORE_ORDER = ("themes.js", "lint.js", "clearflow.js", "flowedit.js", "graphedit.js")
 
 
 def core_bundle() -> str:
-    """The three core ES modules joined into one script that sets window.Clearflow."""
+    """The core ES modules joined into one script that sets window.Clearflow."""
     parts = []
     for name in CORE_ORDER:
         code = (STATIC / "core" / name).read_text(encoding="utf-8")
@@ -23,12 +23,13 @@ def core_bundle() -> str:
         code = re.sub(r"^export \{[^}]*\};?\s*$", "", code, flags=re.M)
         names = re.findall(r"^export (?:async function|function|const|let|class) (\w+)", code, flags=re.M)
         code = re.sub(r"^export (async function|function|const|let|class)", r"\1", code, flags=re.M)
-        if name == "flowedit.js":  # its own scope, exposed as Clearflow.Edit
-            code = "const FlowEdit = (function(){\n" + code + "\nreturn { " + ", ".join(names) + " };\n})();"
+        scoped = {"flowedit.js": "FlowEdit", "graphedit.js": "GraphEdit"}  # own scopes: Clearflow.Edit / .Graph
+        if name in scoped:
+            code = f"const {scoped[name]} = (function(){{\n" + code + "\nreturn { " + ", ".join(names) + " };\n})();"
         parts.append(f"// ---- {name} ----\n{code}")
     body = "\n".join(parts)
     return ("(function(){\n" + body +
-            "\nwindow.Clearflow = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION, Edit: FlowEdit };\n})();")
+            "\nwindow.Clearflow = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION, Edit: FlowEdit, Graph: GraphEdit };\n})();")
 
 
 def font_css() -> str:

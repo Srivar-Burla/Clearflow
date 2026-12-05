@@ -86,3 +86,44 @@ def test_canvas_edits_write_mermaid():
     assert "c{Paid?<br>card}" in out["rename"]
     assert "    a\n  end" in out["move"]
     assert "a[Start] --> b(Do it)\n  c{Ok?}" in out["unedge"]
+
+
+def test_state_class_er_render_and_edit():
+    from clearflow import headless
+
+    state = "stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : start\n  state Busy {\n    [*] --> Working\n  }\n  Busy --> Check\n  state Check <<choice>>\n  note right of Idle : hi\n"
+    cls = "classDiagram\n  class Animal {\n    +eat()\n  }\n  Animal <|-- Dog : is\n  Dog *-- \"4\" Leg\n"
+    er = "erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    int id PK\n  }\n"
+    with headless.session() as r:
+        r.page.add_script_tag(content=standalone.core_bundle())
+        out = r.page.evaluate(
+            """async ([s, c, e]) => {
+                const P = window.Clearflow, G = P.Graph, o = {};
+                const rs = await P.render(s, { background: false }); o.stype = rs.type; o.kinds = Object.fromEntries(Object.entries(rs.layout.boxes).map(([k, b]) => [k, b.kind]));
+                G.setLayout(rs.layout); o.sok = G.State.ok(s);
+                o.sadd = G.State.addNode(s, { label: 'Paused', group: 'Busy' }).text;
+                o.sedge = G.State.setEdge(s, 1, { label: 'go' });
+                o.sdel = G.State.deleteNode(s, 'Busy');
+                const rc = await P.render(c, { background: false }); G.setLayout(rc.layout); o.ctype = rc.type; o.cok = G.Class.ok(c);
+                o.crel = G.Class.setEdge(c, 0, { rel: 'realize' });
+                o.cbody = G.Class.setBody(c, 'Dog', { annotation: 'interface', rows: ['+bark()'] });
+                o.cdel = G.Class.deleteNode(c, 'Dog');
+                const re = await P.render(e, { background: false }); G.setLayout(re.layout); o.etype = re.type; o.eok = G.Er.ok(e);
+                o.ecard = G.Er.setEdge(e, 0, { bCard: 'many1', identifying: false });
+                o.eren = G.Er.rename(e, 'ORDER', 'Purchase').text;
+                o.edel = G.Er.deleteNode(e, 'ORDER');
+                return o; }""",
+            [state, cls, er],
+        )
+    assert out["stype"] == "state" and out["ctype"] == "class" and out["etype"] == "er"
+    assert out["kinds"]["Check"] == "choice" and out["kinds"]["root_start"] == "start"
+    assert out["sok"] and out["cok"] and out["eok"]
+    assert '    [*] --> Working\n    state "Paused" as s1\n  }' in out["sadd"]
+    assert "Idle --> Busy : go" in out["sedge"]
+    assert "Busy" not in out["sdel"] and "  [*] --> Working" in out["sdel"]
+    assert "Dog ..|> Animal : is" in out["crel"]
+    assert "class Dog {\n    <<interface>>\n    +bark()\n  }" in out["cbody"]
+    assert "Dog" not in out["cdel"] and "class Leg" in out["cdel"]
+    assert "CUSTOMER ||..|{ ORDER : places" in out["ecard"]
+    assert "Purchase {" in out["eren"] and "o{ Purchase" in out["eren"]
+    assert "ORDER" not in out["edel"] and "  CUSTOMER" in out["edel"]
