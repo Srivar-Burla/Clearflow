@@ -47,11 +47,11 @@
   .seg .lw-chip { height: 24px; font-size: 12px; }
   .seg .lw-chip[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
   .label-s { font-size: 12px; color: var(--ink-muted); margin-left: var(--space-2); }
-  .stage { position: relative; flex: 1; overflow: hidden; cursor: grab; min-height: 0; }
+  .stage { position: relative; flex: 1; overflow: hidden; cursor: grab; min-height: 0; --canvas-bg: #ffffff; --canvas-dot: rgba(11,11,12,0.13); background-color: var(--canvas-bg); background-image: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.3px); background-size: 24px 24px; }
   .stage.panning { cursor: grabbing; }
-  .canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; box-shadow: var(--shadow-lift); border-radius: var(--radius-md); line-height: 0; }
+  .canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; line-height: 0; }
   .canvas svg { display: block; }
-  .canvas > svg:first-child { border-radius: var(--radius-md); }
+  .canvas > svg:first-child { overflow: visible; }
   .canvas svg.ovl { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
   .ovl-sel { fill: none; stroke: var(--focus); }
   .ovl-sel.dash { stroke-dasharray: 6 4; }
@@ -333,7 +333,8 @@ async function draw(positions) {
   const text = src.value;
   try {
     if (!text.trim()) { canvas.innerHTML = ''; last = null; showChecks([]); $('err').hidden = true; $('empty-hint').hidden = false; $('palette').hidden = false; select(null); return; }
-    const res = await P.render(text, { iconResolver, positions, interactive: true });
+    const res = await P.render(text, { iconResolver, positions, interactive: true, background: false });
+    paintCanvasBg(text);
     if (my !== drawing) return;
     // Keep the drawing where it is on screen when its bounds change (a box moved, a line added).
     if (last?.layout && res.layout) { view.x += (res.layout.x - last.layout.x) * view.k; view.y += (res.layout.y - last.layout.y) * view.k; }
@@ -369,7 +370,18 @@ function showChecks(ws) {
 
 // ---------- pan and zoom ----------
 let view = { x: 0, y: 0, k: 1 }, fitNext = false;
-function applyView() { canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; $('zlabel').textContent = Math.round(view.k * 100) + '%'; }
+function applyView() {
+  canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.k})`; $('zlabel').textContent = Math.round(view.k * 100) + '%';
+  // The dot grid moves and scales with the drawing, so the canvas reads as endless.
+  const g = 24 * view.k, ox = view.x - (last?.layout?.x || 0) * view.k, oy = view.y - (last?.layout?.y || 0) * view.k;
+  stage.style.backgroundSize = `${g}px ${g}px`; stage.style.backgroundPosition = `${ox}px ${oy}px`;
+}
+// The canvas takes the theme's own background; exports still get a background of their own.
+function paintCanvasBg(text) {
+  const t = P.THEMES[readStyle(text).theme] || P.THEMES.paper;
+  stage.style.setProperty('--canvas-bg', t.bg);
+  stage.style.setProperty('--canvas-dot', t.dark ? 'rgba(255,255,255,0.12)' : 'rgba(11,11,12,0.13)');
+}
 function fit() {
   if (!last) return;
   const pad = 32, W = stage.clientWidth - pad * 2, H = stage.clientHeight - pad * 2;
