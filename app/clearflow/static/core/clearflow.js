@@ -629,7 +629,7 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     if (m.isGroup) {
       return {
         id: m.id,
-        layoutOptions: { 'elk.padding': `[top=${GROUP_TITLE_H + 8},left=16,bottom=16,right=16]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${Math.ceil(textWidth(m.title.toUpperCase(), 12, 600) * 1.05 + 40)},40)` },
+        layoutOptions: { 'elk.padding': `[top=${GROUP_TITLE_H + 8},left=16,bottom=16,right=16]`, 'elk.nodeSize.constraints': 'MINIMUM_SIZE', 'elk.nodeSize.minimum': `(${Math.max(m.children.length ? 0 : 220, Math.ceil(textWidth(m.title.toUpperCase(), 12, 600) * 1.05 + 40))},${m.children.length ? 40 : 110})` },
         children: m.children.map(toElk),
       };
     }
@@ -640,8 +640,10 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const lab = splitLabel(e.label).title ? String(e.label).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').trim() : '';
     const label = decode(lab);
     const lw = label ? textWidth(label, 12, 500) + 14 : 0;
-    return { id: 'e' + i, src: e.start, dst: e.end, label, lw, type: e.arrowTypeEnd || e.type, startType: e.arrowTypeStart, pattern: e.pattern || e.stroke, thick: (e.thickness || e.stroke) === 'thick', dotted: (e.pattern || e.stroke) === 'dotted', invisible: e.stroke === 'invisible' || e.pattern === 'invisible', styles: e.style || [] };
-  }).filter(e => byId.has(e.src) && byId.has(e.dst));
+    return { id: 'e' + i, idx: i, src: e.start, dst: e.end, label, lw, type: e.arrowTypeEnd || e.type, startType: e.arrowTypeStart, pattern: e.pattern || e.stroke, thick: (e.thickness || e.stroke) === 'thick', dotted: (e.pattern || e.stroke) === 'dotted', invisible: e.stroke === 'invisible' || e.pattern === 'invisible', styles: e.style || [] };
+  });
+  const edgePairs = edges.map(e => [e.src, e.dst]);
+  for (let i = edges.length - 1; i >= 0; i--) if (!byId.has(edges[i].src) || !byId.has(edges[i].dst)) edges.splice(i, 1);
 
   const graph = {
     id: 'root',
@@ -678,6 +680,12 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     m.ax = at.x - m.w / 2; m.ay = at.y - m.h / 2;
     moved.add(m.id);
   }
+  for (const g of groups) {
+    const at = opts.positions?.[g.id] || parseAt(extra[g.id]?.at);
+    if (!at || g.children.some(c => c.ax !== undefined) || g.w === undefined) continue;
+    g.ax = at.x - g.w / 2; g.ay = at.y - g.h / 2;
+    moved.add(g.id);
+  }
   if (moved.size && !flat) {
     // Re-fit the groups that hold a moved box, innermost first.
     const holds = g => { const stack = [...g.children]; while (stack.length) { const c = stack.pop(); if (moved.has(c.id)) return true; stack.push(...c.children); } return false; };
@@ -698,7 +706,7 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const sorted = [...groups].sort((a, b) => depthOf(b) - depthOf(a));
     for (const g of sorted) {
       const members = [...byId.values()].filter(m => m.parent === g.id && m.ax !== undefined);
-      if (!members.length) { g.ax = g.ay = 0; g.w = g.h = 0; continue; }
+      if (!members.length) { Object.assign(g, { ax: 0, ay: 0, w: 220, h: 110 }); continue; }
       const x0 = Math.min(...members.map(m => m.ax)) - 16, y0 = Math.min(...members.map(m => m.ay)) - GROUP_TITLE_H - 8;
       const x1 = Math.max(...members.map(m => m.ax + m.w)) + 16, y1 = Math.max(...members.map(m => m.ay + m.h)) + 16;
       Object.assign(g, { ax: x0, ay: y0, w: x1 - x0, h: y1 - y0 });
@@ -773,22 +781,34 @@ async function renderFlowchart(text, diagram, theme, opts, warnings) {
     const st = styleOf({ styles: e.styles });
     const d = opts.curve === 'smooth' ? smoothPath(e.pts) : opts.curve === 'straight' ? roundedPath(e.pts, 0) : roundedPath(e.pts, 9);
     const me = markerFor(e.type, e.thick, id), ms = markerFor(e.startType, e.thick, id);
-    svg += `<path d="${d}" stroke-width="${e.thick ? 2.6 : strokeW}"${e.dotted ? ' stroke-dasharray="5 5"' : ''}${st.stroke ? ` stroke="${st.stroke}"` : ''}${me ? ` marker-end="${me}"` : ''}${ms ? ` marker-start="${ms}"` : ''}/>`;
+    e.d = d;
+    svg += `<path data-edge="${e.idx}" d="${d}" stroke-width="${e.thick ? 2.6 : strokeW}"${e.dotted ? ' stroke-dasharray="5 5"' : ''}${st.stroke ? ` stroke="${st.stroke}"` : ''}${me ? ` marker-end="${me}"` : ''}${ms ? ` marker-start="${ms}"` : ''}/>`;
   }
   svg += '</g>';
+  if (opts.interactive) {
+    // Wide invisible strokes, so lines are easy to click in the editor.
+    svg += '<g class="ps-hits" fill="none" stroke="transparent" stroke-width="14" pointer-events="stroke">';
+    for (const e of drawnEdges) if (e.d) svg += `<path class="ps-hit" data-edge="${e.idx}" d="${e.d}"/>`;
+    svg += '</g>';
+  }
   for (const m of leaves) if (m.ax !== undefined) svg += drawNode(m, theme, tones, iconMap);
   for (const e of drawnEdges) {
     if (!e.label || !e.labelPos || e.invisible) continue;
     const { x, y } = e.labelPos;
-    svg += `<g class="ps-edge-label"><rect x="${r(x - e.lw / 2)}" y="${r(y - 10)}" width="${r(e.lw)}" height="20" rx="10" fill="${theme.edgeLabelBg}" stroke="${theme.dark ? theme.nodeStroke : theme.nodeStroke}" stroke-width="0.8"/><text x="${r(x)}" y="${r(y + 4.2)}" text-anchor="middle" font-size="12" font-weight="500" fill="${theme.edgeText}">${esc(e.label)}</text></g>`;
+    svg += `<g class="ps-edge-label" data-edge="${e.idx}"><rect x="${r(x - e.lw / 2)}" y="${r(y - 10)}" width="${r(e.lw)}" height="20" rx="10" fill="${theme.edgeLabelBg}" stroke="${theme.dark ? theme.nodeStroke : theme.nodeStroke}" stroke-width="0.8"/><text x="${r(x)}" y="${r(y + 4.2)}" text-anchor="middle" font-size="12" font-weight="500" fill="${theme.edgeText}">${esc(e.label)}</text></g>`;
   }
   svg += '</svg>';
 
   warnings.push(...lintSource(text, { nodes: leaves, groups, edges }), ...lintLayout(drawnEdges, leaves));
   // Where everything ended up, for the editor's drag and drop.
   const boxes = {};
-  for (const m of byId.values()) if (m.ax !== undefined && m.w) boxes[m.id] = { x: m.ax, y: m.ay, w: m.w, h: m.h, group: m.isGroup, parent: m.parent, pinned: moved.has(m.id) && !m.isGroup };
-  return { svg, width, height, layout: { x: vx, y: vy, boxes } };
+  for (const m of byId.values()) {
+    if (m.ax === undefined || !m.w) continue;
+    boxes[m.id] = { x: m.ax, y: m.ay, w: m.w, h: m.h, group: m.isGroup, parent: m.parent && byId.has(m.parent) ? m.parent : null, pinned: moved.has(m.id) && !m.isGroup,
+      title: m.title, sub: m.sub, kind: m.kind || null, shape: m.shape, icon: m.icon, badges: m.badges, status: m.status, empty: m.isGroup && !m.children.length };
+  }
+  const lines = drawnEdges.map(e => ({ idx: e.idx, src: e.src, dst: e.dst, label: e.label, pts: e.pts, labelPos: e.labelPos, lw: e.lw, dotted: e.dotted, thick: e.thick, end: e.type, start: e.startType }));
+  return { svg, width, height, layout: { x: vx, y: vy, boxes, lines, edgePairs } };
 }
 
 /** Readability checks without drawing anything. */

@@ -15,6 +15,13 @@ hard to read. Nothing leaves your computer.
   native app window, with no browser and no local server. Type Mermaid on the left, see the drawing on the right as you type. Pick a theme, layout, line style and spacing;
   drag boxes (or a group by its title) to place them yourself and the lines follow; search 4,000+
   icons; export PNG or SVG, or copy the image. Opens and saves `.mmd` files.
+- **Draw by drag and drop**: drag shapes (box, start/end, decision, database, group and more)
+  from the palette onto the canvas, drag from the dots on a box to connect it (let go on empty
+  space to make a new connected box), double-click to rename, and set text, shape, icon, badges,
+  status, group, line style and labels in the side panel. Clearflow writes clean Mermaid as you go
+  and keeps the code and the canvas in step both ways: change either one. Hide the code with
+  **Code** in the top bar, and copy the result with **Export → Copy Mermaid code** (or **Copy plain
+  Mermaid** without Clearflow's extras) to paste into GitHub, docs or an AI chat.
 - **Command line**: `clearflow render`, `clearflow check`, `clearflow icons`, `clearflow edit`.
 - **Claude skill** (`skill/clearflow-diagrams`): makes Claude plan diagrams properly and hand you
   a rendered picture instead of raw Mermaid.

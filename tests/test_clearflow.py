@@ -63,3 +63,26 @@ def test_render_examples(tmp_path):
             assert r.render("flowchart TD\n subgraph g [G]\n A-->B\n end\n B-->|x| C\n", layout=layout)["svg"].startswith("<svg")
         png = r.png(r.render("flowchart LR\n A-->B\n")["svg"])
         assert png[:4] == b"\x89PNG"
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright not installed")
+def test_canvas_edits_write_mermaid():
+    from clearflow import headless
+
+    src = "flowchart LR\n  a[Start] --> b(Do it) & c{Ok?}\n  subgraph g [Group]\n    x --> y\n  end\n"
+    with headless.session() as r:
+        r.page.add_script_tag(content=standalone.core_bundle())
+        out = r.page.evaluate(
+            """(t) => { const E = window.Clearflow.Edit; const n = E.addNode(t, { label: 'New (x)', shape: 'cylinder', group: 'g' });
+                return { add: n.text, id: n.id, edge: E.addEdge(t, 'a', 'x', { label: 'go' }), del: E.deleteNode(t, 'b'),
+                         rename: E.setNodeText(t, 'c', 'Paid?', 'card'), move: E.setNodeGroup(t, 'a', 'g', {}),
+                         unedge: E.deleteEdge(t, 1), ok: new E.FlowDoc(t).matches([['a','b'],['a','c'],['x','y']]) }; }""",
+            src,
+        )
+    assert out["ok"] and out["id"] == "n1"
+    assert '    n1[("New (x)")]\n  end' in out["add"]
+    assert out["edge"].rstrip().endswith("a -->|go| x")
+    assert "b" not in out["del"].split("subgraph")[0].replace("flowchart", "") and "a[Start] --> c{Ok?}" in out["del"]
+    assert "c{Paid?<br>card}" in out["rename"]
+    assert "    a\n  end" in out["move"]
+    assert "a[Start] --> b(Do it)\n  c{Ok?}" in out["unedge"]

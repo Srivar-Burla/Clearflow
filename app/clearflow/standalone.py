@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__, icons
 
 STATIC = Path(__file__).parent / "static"
-CORE_ORDER = ("themes.js", "lint.js", "clearflow.js")
+CORE_ORDER = ("themes.js", "lint.js", "clearflow.js", "flowedit.js")
 
 
 def core_bundle() -> str:
@@ -21,11 +21,14 @@ def core_bundle() -> str:
         code = (STATIC / "core" / name).read_text(encoding="utf-8")
         code = re.sub(r"^import .*?;\s*$", "", code, flags=re.M)
         code = re.sub(r"^export \{[^}]*\};?\s*$", "", code, flags=re.M)
+        names = re.findall(r"^export (?:async function|function|const|let|class) (\w+)", code, flags=re.M)
         code = re.sub(r"^export (async function|function|const|let|class)", r"\1", code, flags=re.M)
+        if name == "flowedit.js":  # its own scope, exposed as Clearflow.Edit
+            code = "const FlowEdit = (function(){\n" + code + "\nreturn { " + ", ".join(names) + " };\n})();"
         parts.append(f"// ---- {name} ----\n{code}")
     body = "\n".join(parts)
     return ("(function(){\n" + body +
-            "\nwindow.Clearflow = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION };\n})();")
+            "\nwindow.Clearflow = { render, check, parseDirectives, THEMES, LAYOUTS, CURVES, VERSION, Edit: FlowEdit };\n})();")
 
 
 def font_css() -> str:
