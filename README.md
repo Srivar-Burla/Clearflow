@@ -67,13 +67,19 @@ clearflow icons kafka                      # find icon names
 ```
 
 Style options: `--theme paper|ink|blueprint|print`, `--layout layered|tree|radial|organic`,
-`--curve rounded|smooth|straight`, `--spacing compact|normal|roomy`, `--transparent`.
+`--curve rounded|smooth|straight`, `--spacing compact|normal|roomy`, `--style clean|sketch`, `--transparent`.
 
 ## Writing diagrams
 
 Clearflow takes standard Mermaid, so your files keep working on GitHub and everywhere else.
 Flowcharts, state, class and ER diagrams are drawn by Clearflow (and can be moved and edited on
-the canvas); sequence, Gantt and other diagram types are drawn by Mermaid with the Clearflow theme.
+the canvas). Timelines (`timeline`) and block diagrams (`block-beta`, good for layer stacks) are
+drawn by Clearflow with the same cards and group tints. Sequence, Gantt and the other diagram types
+are drawn by Mermaid with the Clearflow theme.
+
+Add `style=sketch` (`%% clearflow: style=sketch`, `--style sketch`, or **Look > Hand-drawn** in
+the editor) for a hand-drawn look: wobbly lines and outlines and handwritten text, for informal
+notes and teaching. It works on every diagram type.
 
 The extras live in `%%` comment lines, which plain Mermaid ignores:
 
@@ -99,6 +105,12 @@ flowchart LR
 `clearflow check` and the editor's Checks panel flag: too many boxes for one diagram, unlabelled
 branches out of a decision, long labels, boxes connected to nothing, groups with one box, lots of
 unlabelled lines, more lines than the layout can keep apart, and line crossings.
+
+Since 0.4.0 it also looks at the drawing itself and at whether the diagram teaches anything:
+lines that run straight through a box, line labels that sit on a box or on each other, generic
+labels such as "Input", "Process" or "Service" that name a kind of thing instead of the thing,
+and shapes that another diagram type shows better (dated steps in a row read best as a
+`timeline`; one box joined to everything reads best with `layout=radial` or as a `mindmap`).
 
 ## How it works
 

@@ -42,6 +42,7 @@ The Edge `--app` window on a local server was replaced by pywebview on the first
 - [x] Drag-and-drop canvas: palette, connection dots, side panel, undo
 - [x] Endless canvas with pan and zoom
 - [x] State, class and ER diagrams drawn and edited on the canvas
+- [x] Teaching and layout checks, timelines and layer stacks in the card look, hand-drawn sketch style, a skill that picks the diagram's shape and looks at its own output (0.4.0)
 - [ ] Fix the long route a line can take next to a pinned box
 - [ ] Test dragging in the real window on Windows, and the latest build on this PC
 

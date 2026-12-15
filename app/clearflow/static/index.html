@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="linework/bundle.css">
 <script src="vendor/mermaid.min.js"></script>
 <script src="vendor/elk.bundled.js"></script>
+<script src="vendor/rough.js"></script>
 <style>
   /* Layout for this tool only. Values come from Linework tokens. */
   html, body { height: 100%; margin: 0; }
@@ -174,6 +175,8 @@
       <select class="lw-input" id="curve" aria-label="Lines"></select>
       <span class="label-s">Spacing</span>
       <select class="lw-input" id="spacing" aria-label="Spacing"><option value="compact">Compact</option><option value="normal">Normal</option><option value="roomy">Roomy</option></select>
+      <span class="label-s">Look</span>
+      <select class="lw-input" id="style" aria-label="Look" title="Hand-drawn redraws lines and text as a sketch"></select>
       <button class="lw-btn lw-btn-sm lw-btn-ghost" id="unpin" hidden title="Forget the boxes you moved and lay everything out again">Reset positions</button>
     </div>
     <div class="stage" id="stage">
@@ -258,6 +261,7 @@ const api = await bridge();
 const fontCss = await api.font_css();
 if (fontCss) { const st = document.createElement('style'); st.textContent = fontCss; document.head.append(st); }
 await Promise.all(['400', '500', '600', '700'].map(w => document.fonts.load(`${w} 14px "Hanken Grotesk"`)));
+await Promise.all(['400', '600'].map(w => document.fonts.load(`${w} 14px "Caveat"`))).catch(() => {});
 await document.fonts.ready;
 const iconResolver = names => api.icons(names);
 
@@ -273,7 +277,7 @@ if (api.update_state) LwUpdates.init({ call: (name, arg) => api['update_' + name
 
 // ---------- style lives in the file, as a %% clearflow: line ----------
 const DIR_RE = /^\s*%%\s*clearflow\s*:.*$/im;
-const DEFAULTS = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal' };
+const DEFAULTS = { theme: 'paper', layout: 'layered', curve: 'rounded', spacing: 'normal', style: 'clean' };
 function readStyle(text) { return P.parseDirectives(text).global; }
 function writeStyle(key, value) {
   const st = { ...DEFAULTS, ...readStyle(src.value) };
@@ -293,15 +297,18 @@ for (const [k, t] of Object.entries(P.THEMES)) {
 }
 for (const [k, v] of Object.entries(P.LAYOUTS)) $('layout').add(new Option(v, k));
 for (const [k, v] of Object.entries(P.CURVES)) $('curve').add(new Option(v, k));
+for (const [k, v] of Object.entries(P.STYLES)) $('style').add(new Option(v, k));
 $('layout').onchange = e => writeStyle('layout', e.target.value);
 $('curve').onchange = e => writeStyle('curve', e.target.value);
 $('spacing').onchange = e => writeStyle('spacing', e.target.value);
+$('style').onchange = e => writeStyle('style', e.target.value);
 function syncControls() {
   const st = readStyle(src.value);
   for (const b of $('themes').children) b.setAttribute('aria-pressed', String(b.dataset.theme === (st.theme || 'paper')));
   $('layout').value = st.layout || 'layered';
   $('curve').value = st.curve || 'rounded';
   $('spacing').value = st.spacing || 'normal';
+  $('style').value = st.style || 'clean';
 }
 
 // ---------- editor ----------
@@ -987,7 +994,8 @@ window.addEventListener('drop', async e => {
 });
 
 // ---------- export ----------
-async function exportSvg() { return P.render(src.value, { iconResolver, embedFont: fontCss.split('@font-face').filter(s => s.includes('Hanken')).map(s => '@font-face' + s).join('') }); }
+async function exportSvg() { return P.render(src.value, { iconResolver, embedFont: fontCss.split('@font-face').filter(s => s.includes('Hanken')).map(s => '@font-face' + s).join(''),
+  sketchFont: fontCss.split('@font-face').filter(s => s.includes('Caveat')).map(s => '@font-face' + s).join('') }); }
 async function toPng(res, scale = 2) {
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(res.svg);

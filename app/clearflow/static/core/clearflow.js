@@ -5,6 +5,7 @@
 
 import { THEMES, TONES, STATUS_TONE, mermaidThemeVariables } from './themes.js';
 import { lintSource, lintLayout } from './lint.js';
+import { sketchSvg } from './sketch.js';
 
 export { THEMES };
 export const LAYOUTS = {
@@ -13,6 +14,7 @@ export const LAYOUTS = {
   radial: 'Radial',
   organic: 'Organic',
 };
+export const STYLES = { clean: 'Clean', sketch: 'Hand-drawn' };
 export const CURVES = { rounded: 'Right angles', smooth: 'Smooth', straight: 'Straight' };
 export const VERSION = '0.1.0';
 
@@ -601,6 +603,210 @@ function markerFor(type, thick, id) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Timelines and block (layer) diagrams in Clearflow's own card look. Mermaid parses them; Clearflow
+// lays them out and draws them with the same cards, group tints and lines as flowcharts.
+// ---------------------------------------------------------------------------------------------
+function svgOpen(theme, opts, box, id, extraDefs = '') {
+  const pad = 24;
+  const vx = Math.floor(box.minX - pad), vy = Math.floor(box.minY - pad);
+  const width = Math.ceil(box.maxX - box.minX + pad * 2), height = Math.ceil(box.maxY - box.minY + pad * 2);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${width}" height="${height}" viewBox="${vx} ${vy} ${width} ${height}" font-family='${theme.font}' role="img" aria-label="Diagram">`;
+  s += `<defs>${markerDefs(theme, id)}${extraDefs}${theme.shadow ? `<filter id="ps-shadow" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1" stdDeviation="1.4" flood-color="${theme.shadow}" flood-opacity="1"/></filter>` : ''}</defs>`;
+  if (opts.embedFont) s += `<style>${opts.embedFont}</style>`;
+  if (opts.background) s += `<rect x="${vx}" y="${vy}" width="${width}" height="${height}" fill="${theme.bg}"/>`;
+  return { s, width, height };
+}
+function bounds() {
+  const b = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+  b.grow = (x, y, w = 0, h = 0) => { b.minX = Math.min(b.minX, x); b.minY = Math.min(b.minY, y); b.maxX = Math.max(b.maxX, x + w); b.maxY = Math.max(b.maxY, y + h); };
+  return b;
+}
+function titleOf(text) { return text.match(/^\s*title\s+(.+?)\s*$/mi)?.[1] || ''; }
+function sizeTo(m, w, h) {
+  // Stretch a measured card to fill a cell; round shapes keep their proportions and sit centred.
+  if (['circle', 'diamond'].includes(m.kind)) { m.ax += (w - m.w) / 2; m.ay += (h - m.h) / 2; return; }
+  m.w = w; m.h = h;
+}
+
+async function renderTimeline(text, diagram, theme, opts) {
+  const db = diagram.db;
+  const dir = (text.match(/^\s*timeline\s+(TD|LR)\b/mi)?.[1] || 'LR').toUpperCase();
+  if (dir !== 'LR') return null;
+  const tasks = db.getTasks();
+  if (!tasks.length) return null;
+  const sections = db.getSections();
+  const title = db.getCommonDb?.().getDiagramTitle?.() || titleOf(text);
+  const COL_GAP = 18, GPAD = 14, AXIS_GAP = 22;
+  const hasSections = sections.length > 0;
+
+  // Columns: one per period, as wide as its widest event card.
+  const cols = tasks.map((t, i) => {
+    const events = (t.events || []).map((e, j) => { const m = { id: `e${i}-${j}`, title: clean(e), sub: [], styles: [], badges: [] }; measureNode(m, theme, {}); return m; });
+    const period = clean(t.task);
+    const periodLines = wrap(period, 15, 600, MAX_TEXT);
+    const w = Math.min(MAX_TEXT + 28, Math.max(132, ...events.map(m => m.w), ...periodLines.map(l => textWidth(l, 15, 600) + 8)));
+    return { t, events, periodLines, w, section: hasSections ? t.section : null };
+  });
+  const top = title ? 44 : 0;
+  const groupTop = top;
+  const periodTop = groupTop + (hasSections ? GROUP_TITLE_H + 6 : 0);
+  const periodH = Math.max(...cols.map(c => c.periodLines.length)) * 19;
+  const axisY = periodTop + periodH + 14;
+  let x = 0, prev;
+  const groups = [];
+  for (const c of cols) {
+    if (hasSections && c.section !== prev) {
+      if (groups.length) x += GPAD * 2;
+      groups.push({ id: 'sec' + groups.length, title: c.section || '', sub: [], styles: [], tint: theme.groups[groups.length % theme.groups.length], x0: x });
+      x += GPAD;
+    } else if (prev !== undefined || !hasSections) x += cols[0] === c ? 0 : COL_GAP;
+    c.x = x; x += c.w; prev = c.section;
+    if (hasSections) groups[groups.length - 1].x1 = x + GPAD;
+    let y = axisY + AXIS_GAP;
+    for (const m of c.events) { m.ax = c.x; m.ay = y; m.w = c.w; y += m.h + 10; }
+    c.bottom = y - 10;
+  }
+  const bottom = Math.max(axisY + 8, ...cols.map(c => c.bottom)) + (hasSections ? GPAD : 0);
+  for (const g of groups) Object.assign(g, { ax: g.x0, ay: groupTop, w: g.x1 - g.x0, h: bottom - groupTop });
+
+  const b = bounds();
+  b.grow(0, 0, x, 1);
+  for (const g of groups) b.grow(g.ax, g.ay, g.w, g.h);
+  for (const c of cols) b.grow(c.x, axisY, c.w, c.bottom - axisY);
+  const xEnd = x + (hasSections ? GPAD : 0) + 18;
+  b.grow(-6, axisY, xEnd + 12, 1);
+  const id = 'ps' + (++uid);
+  let { s, width, height } = svgOpen(theme, opts, b, id);
+  const tones = theme.dark ? TONES.dark : TONES.light;
+  if (title) s += `<text x="0" y="22" font-size="18" font-weight="600" fill="${theme.text}">${esc(title)}</text>`;
+  for (const g of groups) s += drawGroup(g, theme, {});
+  s += `<path d="M-6,${axisY} H${xEnd}" stroke="${theme.edge}" stroke-width="1.6" fill="none" marker-end="url(#${id}-arrow)"/>`;
+  cols.forEach((c, i) => {
+    const cx = c.x + c.w / 2;
+    const accent = hasSections ? groups.find(g => g.title === (c.section || '') && c.x >= g.x0 && c.x < g.x1)?.tint.title || theme.text : theme.text;
+    c.periodLines.forEach((l, k) => { s += `<text x="${r(cx)}" y="${periodTop + 15 + k * 19}" text-anchor="middle" font-size="15" font-weight="600" fill="${accent}">${esc(l)}</text>`; });
+    if (c.events.length) s += `<path d="M${r(cx)},${axisY} V${axisY + AXIS_GAP}" stroke="${theme.edge}" stroke-width="1.2" stroke-dasharray="3 3" fill="none"/>`;
+    s += `<circle cx="${r(cx)}" cy="${axisY}" r="5.5" fill="${theme.bg}" stroke="${accent}" stroke-width="2"/>`;
+    for (const m of c.events) s += drawNode(m, theme, tones, {});
+  });
+  return { svg: s + '</svg>', width, height };
+}
+
+const BLOCK_GAP = 14, BLOCK_PAD = 14;
+function blockRows(b, cols) {
+  const rows = []; let row = [], col = 0;
+  for (const c of b.children || []) {
+    const span = Math.max(1, Math.min(cols, c.type === 'space' ? (c.width || 1) : (c.widthInColumns || 1)));
+    if (col + span > cols && row.length) { rows.push(row); row = []; col = 0; }
+    row.push({ c, col, span }); col += span;
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+function blockCols(b) {
+  const n = (b.children || []).reduce((a, c) => a + (c.type === 'space' ? (c.width || 1) : (c.widthInColumns || 1)), 0);
+  return b.columns > 0 ? b.columns : Math.max(1, n);
+}
+function blockNatural(b, models, root) {
+  const GAP = blockNatural.gap;
+  if (b.type === 'space') return (b._n = { w: 0, h: 0 });
+  if (b.type !== 'composite') { const m = models.get(b.id); return (b._n = { w: m.w, h: m.h }); }
+  const cols = blockCols(b), rows = blockRows(b, cols);
+  let U = 0;
+  const rowH = rows.map(row => Math.max(0, ...row.map(({ c, span }) => { const n = blockNatural(c, models); U = Math.max(U, (n.w - (span - 1) * BLOCK_GAP) / span); return n.h; })));
+  U = Math.max(U, root ? 120 : 90);
+  const pad = root ? 0 : BLOCK_PAD, head = root ? 0 : (b.label ? GROUP_TITLE_H + 2 : BLOCK_PAD);
+  b._cols = cols; b._rows = rows; b._rowH = rowH.map(h => Math.max(h, 40)); b._head = head; b._pad = pad;
+  return (b._n = { w: cols * U + (cols - 1) * BLOCK_GAP + pad * 2, h: b._rowH.reduce((a, h) => a + h, 0) + (rows.length - 1) * GAP + head + pad });
+}
+function blockPlace(b, x, y, w, h, models, groups) {
+  if (b.type === 'space') return;
+  if (b.type !== 'composite') { const m = models.get(b.id); m.ax = x; m.ay = y; sizeTo(m, w, h); return; }
+  const g = groups.get(b.id); if (g) Object.assign(g, { ax: x, ay: y, w, h });
+  const U = (w - b._pad * 2 - (b._cols - 1) * BLOCK_GAP) / b._cols;
+  const extra = Math.max(0, h - b._n.h) / Math.max(1, b._rows.length);
+  let yy = y + b._head;
+  b._rows.forEach((row, i) => {
+    const rh = b._rowH[i] + extra;
+    for (const { c, col, span } of row) blockPlace(c, x + b._pad + col * (U + BLOCK_GAP), yy, span * U + (span - 1) * BLOCK_GAP, rh, models, groups);
+    yy += rh + blockNatural.gap;
+  });
+}
+const BLOCK_GAP_LINES = 44;
+function blockRoute(a, z) {
+  const ov = (a0, a1, b0, b1) => [Math.max(a0, b0), Math.min(a1, b1)];
+  const [x0, x1] = ov(a.ax, a.ax + a.w, z.ax, z.ax + z.w), [y0, y1] = ov(a.ay, a.ay + a.h, z.ay, z.ay + z.h);
+  if (x1 - x0 > 16) { const x = (x0 + x1) / 2, down = z.ay >= a.ay + a.h; return [{ x, y: down ? a.ay + a.h : a.ay }, { x, y: down ? z.ay : z.ay + z.h }]; }
+  if (y1 - y0 > 16) { const y = (y0 + y1) / 2, right = z.ax >= a.ax + a.w; return [{ x: right ? a.ax + a.w : a.ax, y }, { x: right ? z.ax : z.ax + z.w, y }]; }
+  const down = z.ay > a.ay, right = z.ax > a.ax, sx = a.ax + a.w / 2, ey = z.ay + z.h / 2;
+  return [{ x: sx, y: down ? a.ay + a.h : a.ay }, { x: sx, y: ey }, { x: right ? z.ax : z.ax + z.w, y: ey }];
+}
+
+async function renderBlocks(text, diagram, theme, opts, warnings) {
+  const db = diagram.db;
+  const flat = db.getBlocksFlat();
+  const root = flat.find(b => b.id === 'root');
+  if (!root || flat.some(b => /arrow/i.test(b.type || ''))) return null;
+  const { nodes: extra } = parseDirectives(text);
+  const models = new Map(), groups = new Map();
+  let gi = 0;
+  const walk = (list, depth) => {
+    for (const b of list || []) {
+      if (b.type === 'space') continue;
+      const ex = extra[b.id] || {};
+      if (b.type === 'composite') {
+        const label = b.label && b.label !== b.id ? clean(b.label) : '';
+        b.label = ex.title || label;
+        groups.set(b.id, { id: b.id, title: b.label, sub: ex.sub ? [ex.sub] : [], styles: [], icon: ex.icon || null, tint: theme.groups[(depth ? gi - 1 : gi++) % theme.groups.length] });
+        walk(b.children, depth + 1);
+        continue;
+      }
+      const lab = splitLabel(b.label ?? b.id);
+      models.set(b.id, { id: b.id, shape: b.type === 'round' ? 'rounded' : b.type, title: ex.title || lab.title || b.id, sub: ex.sub ? [ex.sub] : lab.sub,
+        icon: ex.icon || null, badges: ex.badges || [], status: ex.status || null, styles: (b.styles || []).slice() });
+    }
+  };
+  walk(root.children, 0);
+  const iconNames = [...new Set([...models.values(), ...groups.values()].map(m => m.icon).filter(Boolean))];
+  const iconMap = iconNames.length ? await opts.iconResolver(iconNames) : {};
+  if (theme.dark) for (const k of Object.keys(iconMap)) iconMap[k] = lightenDarkIcon(iconMap[k]);
+  for (const name of iconNames) if (!iconMap[name]) warnings.push({ level: 'warn', code: 'unknown-icon', message: `Icon "${name}" was not found, so it is left out.` });
+  for (const m of models.values()) measureNode(m, theme, iconMap);
+  blockNatural.gap = (db.getEdges() || []).length ? BLOCK_GAP_LINES : BLOCK_GAP;
+  const nat = blockNatural(root, models, true);
+  blockPlace(root, 0, 0, nat.w, nat.h, models, groups);
+
+  // Lines: straight down or across where the boxes face each other, otherwise one bend.
+  const tones = theme.dark ? TONES.dark : TONES.light;
+  const lines = [];
+  for (const e of db.getEdges() || []) {
+    const a = models.get(e.start) || groups.get(e.start), z = models.get(e.end) || groups.get(e.end);
+    if (!a || !z) continue;
+    const pts = blockRoute(a, z);
+    const label = clean(e.label || '');
+    let labelPos = null;
+    if (label) {
+      const [p, q] = pts, len = Math.hypot(q.x - p.x, q.y - p.y) || 1, d = Math.min(len / 2, BLOCK_GAP_LINES / 2);
+      labelPos = { x: p.x + (q.x - p.x) / len * d, y: p.y + (q.y - p.y) / len * d };
+    }
+    lines.push({ idx: lines.length, src: e.start, dst: e.end, pts, label, lw: label ? textWidth(label, 12, 500) + 16 : 0, labelPos,
+      end: e.arrowTypeEnd !== 'arrow_open', start: e.arrowTypeStart && e.arrowTypeStart !== 'arrow_open', dotted: e.pattern === 'dotted', thick: e.thickness === 'thick' });
+  }
+  const b = bounds();
+  b.grow(0, 0, nat.w, nat.h);
+  const id = 'ps' + (++uid);
+  let { s, width, height } = svgOpen(theme, opts, b, id);
+  const sortedGroups = [...groups.values()].sort((p, q) => q.w * q.h - p.w * p.h);
+  for (const g of sortedGroups) s += drawGroup(g, theme, iconMap);
+  for (const m of models.values()) s += drawNode(m, theme, tones, iconMap);
+  for (const l of lines) s += `<path d="${roundedPath(l.pts, 8)}" fill="none" stroke="${theme.edge}" stroke-width="${l.thick ? 2.6 : 1.3}"${l.dotted ? ' stroke-dasharray="5 5"' : ''}${l.end ? ` marker-end="url(#${id}-arrow)"` : ''}${l.start ? ` marker-start="url(#${id}-arrow)"` : ''}/>`;
+  for (const l of lines) if (l.label) s += `<g class="ps-edge-label"><rect x="${r(l.labelPos.x - l.lw / 2)}" y="${r(l.labelPos.y - 10)}" width="${r(l.lw)}" height="20" rx="10" fill="${theme.edgeLabelBg}" stroke="${theme.nodeStroke}" stroke-width="0.8"/><text x="${r(l.labelPos.x)}" y="${r(l.labelPos.y + 4.2)}" text-anchor="middle" font-size="12" font-weight="500" fill="${theme.edgeText}">${esc(l.label)}</text></g>`;
+  const boxes = [...models.values()];
+  warnings.push(...lintLayout(lines, boxes));
+  return { svg: s + '</svg>', width, height };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------------------------
 export async function detectType(text) {
@@ -618,6 +824,18 @@ function stripClearflowFrontmatter(text) { return text.replace(/^﻿/, ''); }
  * Returns { svg, width, height, type, engine, warnings }
  */
 export async function render(text, options = {}) {
+  const res = await renderInner(text, options);
+  const style = options.force && options.style ? options.style : (parseDirectives(text).global.style || options.style);
+  if (style === 'sketch') {
+    const theme = THEMES[res.theme] || THEMES.paper;
+    res.svg = sketchSvg(res.svg, theme, options);
+    res.style = 'sketch';
+  }
+  delete res.theme;
+  return res;
+}
+
+async function renderInner(text, options = {}) {
   ensureEngines();
   const { global: dir } = parseDirectives(text);
   const opts = {
@@ -634,18 +852,27 @@ export async function render(text, options = {}) {
   const warnings = [];
   if (type === 'flowchart-v2' || type === 'flowchart' || type === 'graph') {
     const out = await renderFlowchart(text, diagram, theme, opts, warnings);
-    return { ...out, type: 'flowchart', engine: 'clearflow', warnings };
+    return { theme: opts.theme, ...out, type: 'flowchart', engine: 'clearflow', warnings };
+  }
+  const own = OWN_TYPES[type];
+  if (own && opts.engine !== 'mermaid') {
+    try {
+      const out = await own(text, diagram, theme, opts, warnings);
+      if (out) return { theme: opts.theme, ...out, type, engine: 'clearflow', warnings: [...warnings, ...lintSource(text, null)] };
+    } catch (e) { console.warn('Clearflow fell back to Mermaid:', e); }
+    warnings.length = 0;
   }
   const graphType = GRAPH_TYPES[type];
   if (graphType && opts.engine !== 'mermaid') {
     try {
       const out = await renderFlowchart(text, diagram, theme, opts, warnings, graphType);
-      return { ...out, type: graphType, engine: 'clearflow', warnings };
+      return { theme: opts.theme, ...out, type: graphType, engine: 'clearflow', warnings };
     } catch (e) { warnings.length = 0; /* fall back to Mermaid's own drawing */ }
   }
-  return { ...(await renderWithMermaid(text, theme, opts)), type, engine: 'mermaid', warnings: lintSource(text, null) };
+  return { theme: opts.theme, ...(await renderWithMermaid(text, theme, opts)), type, engine: 'mermaid', warnings: lintSource(text, null) };
 }
 
+const OWN_TYPES = { timeline: renderTimeline, block: renderBlocks };
 const GRAPH_TYPES = { stateDiagram: 'state', 'stateDiagram-v2': 'state', classDiagram: 'class', 'classDiagram-v2': 'class', er: 'er', erDiagram: 'er' };
 
 // State, class and ER diagrams use the same layout and canvas as flowcharts; this maps each

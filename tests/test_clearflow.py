@@ -127,3 +127,59 @@ def test_state_class_er_render_and_edit():
     assert "CUSTOMER ||..|{ ORDER : places" in out["ecard"]
     assert "Purchase {" in out["eren"] and "o{ Purchase" in out["eren"]
     assert "ORDER" not in out["edel"] and "  CUSTOMER" in out["edel"]
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright not installed")
+def test_teaching_and_layout_checks():
+    from clearflow import headless
+
+    def codes(r, text):
+        return {w["code"] for w in r.render(text)["warnings"]}
+
+    with headless.session() as r:
+        # The examples stay free of the new notes.
+        for f in EXAMPLES:
+            assert not codes(r, f.read_text()) & {"vague-label", "line-through-box", "label-overlap", "try-timeline", "try-radial"}, f.name
+        assert "vague-label" in codes(r, "flowchart LR\n A[Input] --> B[Process] --> C[Output]\n")
+        assert "vague-label" not in codes(r, "flowchart LR\n A[Orders API] --> B[(Postgres)]\n")
+        assert "try-timeline" in codes(r, "flowchart LR\n a[Founded 2019] --> b[Seed 2020] --> c[Series A 2022] --> d[IPO 2025]\n")
+        assert "try-radial" in codes(r, "flowchart LR\n h[Core] --- a[Auth]\n h --- b[Billing]\n h --- c[Search]\n h --- d[Mail]\n h --- e[Logs]\n")
+        # A box pinned on top of a line, and on top of a line's label.
+        text = "flowchart LR\n a[Alpha] -->|a fairly long label here| c[Gamma]\n d[Delta]\n"
+        line = r.render(text)["layout"]["lines"][0]
+        lp = line["labelPos"]
+        got = codes(r, f"%% d: at={lp['x']:.0f},{lp['y']:.0f}\n" + text)
+        assert {"line-through-box", "label-overlap"} <= got
+        assert not {"line-through-box", "label-overlap"} & codes(r, f"%% d: at={lp['x']:.0f},{lp['y'] + 200:.0f}\n" + text)
+        for src in ("stateDiagram-v2\n [*] --> Draft\n Draft --> Review: submit\n Review --> Published: approve\n Review --> Draft: reject\n Published --> [*]\n",
+                    "classDiagram\n class Order { +id: int\n +total()\n }\n class Line\n Order \"1\" *-- \"many\" Line\n"):
+            assert not codes(r, src) & {"line-through-box", "label-overlap"}
+
+
+@pytest.mark.skipif(not _browser_available(), reason="playwright not installed")
+def test_timeline_blocks_and_sketch():
+    from clearflow import headless
+
+    with headless.session() as r:
+        for name in ("timeline.mmd", "layers.mmd"):
+            res = r.render((ROOT / "examples" / name).read_text())
+            assert res["engine"] == "clearflow" and not res.get("error"), name
+            assert 'class="ps-node"' in res["svg"]
+        # Unsupported variants still draw, through Mermaid.
+        assert r.render("timeline TD\n  2020 : a\n")["engine"] == "mermaid"
+        assert r.render("block-beta\n  a blockArrowId<[\"&nbsp;\"]>(right) b\n")["engine"] == "mermaid"
+        # Block lines go straight down between stacked boxes.
+        res = r.render("block-beta\n  columns 1\n  a[\"UI\"]\n  b[\"API\"]\n  a --> b\n")
+        assert "line-through-box" not in {w["code"] for w in res["warnings"]}
+        # Sketch style: rough outlines, handwriting, originals kept for the editor.
+        for text in ("%% clearflow: style=sketch\nflowchart LR\n a[Orders API] --> b[(Postgres)]\n", "sequenceDiagram\n A->>B: hi\n"):
+            res = r.render(text, style="sketch")
+            assert res["style"] == "sketch" and 'class="cf-sketch"' in res["svg"] and "Caveat" in res["svg"]
+        plain = r.render("flowchart LR\n a[Orders API] --> b[(Postgres)]\n")
+        assert "cf-sketch" not in plain["svg"] and "style" not in plain
+
+
+def test_standalone_sketch_inlines_rough_and_font():
+    page = standalone.build("%% clearflow: style=sketch\nflowchart LR\n a --> b\n")
+    assert "var rough=" in page and 'font-family:"Caveat"' in page
+    assert "var rough=" not in standalone.build("flowchart LR\n a --> b\n")
