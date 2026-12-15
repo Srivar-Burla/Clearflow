@@ -1,6 +1,7 @@
 # Clearflow installer for Windows.
 # Copies the app, makes a private Python environment, adds Start menu and Desktop shortcuts,
 # puts the `clearflow` command on your PATH and lets you open .mmd files with Clearflow.
+# CLEARFLOW_UNATTENDED=1 (set when Clearflow updates itself) skips the rendering test and opening the editor.
 param(
   [string]$Target = "D:\Applications\Tools\Clearflow"
 )
@@ -99,7 +100,11 @@ Set-ItemProperty -Path "$cls\Clearflow.Diagram\DefaultIcon" -Name "(default)" -V
 New-Item -Force -Path "$cls\Clearflow.Diagram\shell\open\command" | Out-Null
 Set-ItemProperty -Path "$cls\Clearflow.Diagram\shell\open\command" -Name "(default)" -Value "`"$exe`" `"%1`""
 
-# 7. Check rendering works, then open the editor
+# 7. Check rendering works, then open the editor (not when Clearflow is updating itself: it opens the editor afterwards)
+if ($env:CLEARFLOW_UNATTENDED) {
+  Write-Host "Clearflow updated in $Target."
+  exit 0
+}
 $env:PYTHONPATH = $appDir
 $demo = Join-Path $Target "examples\checkout.mmd"
 if (Test-Path $demo) {
