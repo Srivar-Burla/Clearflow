@@ -2,11 +2,13 @@
 # Clearflow installer for macOS.
 # Copies the app to ~/Applications/Clearflow, makes a private Python environment,
 # builds Clearflow.app and puts the `clearflow` command in ~/.local/bin.
+# CLEARFLOW_UNATTENDED=1 (set when Clearflow updates itself) skips the rendering test and opening the app.
 set -euo pipefail
 TARGET="${1:-$HOME/Applications/Clearflow}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/../app"; [ -d "$SRC" ] || SRC="$HERE/app"
 EXAMPLES="$HERE/../examples"; [ -d "$EXAMPLES" ] || EXAMPLES="$HERE/examples"
+VERSION="$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' "$SRC/clearflow/__init__.py")"
 
 PY=""
 for c in python3.13 python3.12 python3.11 python3.10 python3; do
@@ -48,7 +50,7 @@ cat > "$APP/Contents/MacOS/Clearflow" <<EOS
 cd "$TARGET/app" && exec "$TARGET/.venv/bin/python" "$TARGET/app/launch.pyw" edit "\$@"
 EOS
 chmod +x "$APP/Contents/MacOS/Clearflow"
-cat > "$APP/Contents/Info.plist" <<'EOS'
+cat > "$APP/Contents/Info.plist" <<EOS
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -57,7 +59,8 @@ cat > "$APP/Contents/Info.plist" <<'EOS'
   <key>CFBundleExecutable</key><string>Clearflow</string>
   <key>CFBundleIconFile</key><string>Clearflow</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -72,7 +75,8 @@ fi
 xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
 codesign --force --deep --sign - "$APP" 2>/dev/null || true
 
-# Check rendering works, then open the editor
+# Check rendering works, then open the editor (not when Clearflow is updating itself: it opens the app afterwards)
+if [ -n "${CLEARFLOW_UNATTENDED:-}" ]; then echo "Clearflow updated in $TARGET."; exit 0; fi
 if [ -f "$TARGET/examples/checkout.mmd" ]; then
   "$HOME/.local/bin/clearflow" render "$TARGET/examples/checkout.mmd" -o "$TARGET/examples/checkout.png" || echo "Rendering test failed. The editor still works; see README for help."
 fi

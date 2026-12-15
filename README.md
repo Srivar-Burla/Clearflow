@@ -49,6 +49,13 @@ installer downloads a private Chromium.
 
 Both need Python 3.10 or newer.
 
+## Updates
+
+The editor updates itself from this repository's GitHub Releases. It looks shortly after it opens
+and then every few hours, tells you when a new version is out, and **Update now** reinstalls
+Clearflow in place and reopens the editor. Turn the automatic check off, or check right away, under
+**Updates** in the top bar. Publishing a release is described in [RELEASING.md](RELEASING.md).
+
 ## Command line
 
 ```

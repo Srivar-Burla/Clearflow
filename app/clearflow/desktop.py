@@ -11,7 +11,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import __version__, icons, standalone
+from . import REPO, __version__, icons, standalone, updater
 
 TITLE = "Clearflow"
 STATIC = Path(__file__).parent / "static"
@@ -74,6 +74,38 @@ def _first(result):
         return None
     return result if isinstance(result, str) else result[0]
 
+
+# ---------- in-app updates (updater.py does the work; static/core/updates.js shows it) ----------
+ROOT = Path(__file__).resolve().parents[2]   # the install folder: app/, .venv, Clearflow.exe or Clearflow.app
+
+
+def _update_plan(top: Path) -> "updater.Plan":
+    """How a downloaded release replaces this install: the release's own installer, run again
+    on this folder without prompts."""
+    if WIN:
+        return updater.Plan(
+            items=["app", "examples", "bin", "src", "Clearflow.exe", "README.md", "LICENSE", "THIRD_PARTY.md"],
+            install=['powershell -NoProfile -ExecutionPolicy Bypass -File "%NEW%\\windows\\install.ps1" -Target "%ROOT%"',
+                     "if errorlevel 1 goto restore"],
+            check="Clearflow.exe", start='start "" "%APP%Clearflow.exe"',
+            unattended="CLEARFLOW_UNATTENDED", marker="windows/install.ps1")
+    return updater.Plan(
+        items=["app", "examples", "Clearflow.app", "README.md", "LICENSE", "THIRD_PARTY.md"],
+        install=['/bin/bash "$NEW/mac/install.sh" "$DIR" </dev/null || restore'],
+        check="Clearflow.app/Contents/MacOS/Clearflow", start='open "$DIR/Clearflow.app"',
+        unattended="CLEARFLOW_UNATTENDED", marker="mac/install.sh")
+
+
+def _can_update() -> str | None:
+    if not (WIN or MAC):
+        return "Updates work on Windows and macOS only."
+    launcher = ROOT / ("Clearflow.exe" if WIN else "Clearflow.app")
+    if not launcher.exists() or not (ROOT / ".venv").is_dir():
+        return "Clearflow can only update itself when it runs from its install folder. Update by hand this time."
+    return None
+
+
+UPDATES = updater.Updater(TITLE, REPO, __version__, ROOT, _update_plan, _can_update)
 
 FILE_TYPES = ("Mermaid diagrams (*.mmd;*.mermaid;*.md)", "All files (*.*)")
 
@@ -150,6 +182,26 @@ class Api:
 
     def icon_search(self, q):
         return icons.search(q or "")
+
+    def update_state(self, _=None):
+        return UPDATES.state()
+
+    def update_check(self, _=None):
+        return UPDATES.check()
+
+    def update_set_auto(self, on):
+        return UPDATES.set_auto(bool(on))
+
+    def update_install(self, _=None):
+        res = UPDATES.install()
+        if res.get("ok"):
+            updater.quit_soon(_window.destroy)
+        return res
+
+    def update_open_page(self, url):
+        if isinstance(url, str) and url.startswith("https://github.com/"):
+            import webbrowser
+            webbrowser.open(url)
 
     def show_in_folder(self, path):
         if path and os.path.exists(path):

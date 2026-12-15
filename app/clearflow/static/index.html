@@ -116,7 +116,7 @@
 <body>
 <header class="lw-topbar">
   <div class="bar">
-    <span class="lw-brand">Clearflow <span class="lw-brand-ver" id="ver">v0.1.0</span></span>
+    <span class="lw-brand">Clearflow <span class="lw-brand-ver" id="ver">v0.2.0</span></span>
     <span class="fname" id="fname" title="">Untitled.mmd</span>
   </div>
   <div class="bar">
@@ -136,6 +136,7 @@
         <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="copy-plain" title="Without Clearflow's %% extras">Copy plain Mermaid</button>
       </div>
     </div>
+    <span id="updates-slot"></span>
   </div>
 </header>
 
@@ -225,6 +226,7 @@
 <div class="drop" id="drop" hidden>Drop a .mmd or .md file to open it</div>
 
 <script src="core/bundle.js"></script>
+<script src="core/updates.js"></script>
 <script>
 (async () => {
 const P = window.Clearflow, EXAMPLES = window.ClearflowExamples;
@@ -266,6 +268,8 @@ let last = null;
 const toast = (t) => { const el = $('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2400); };
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 api.version().then(v => $('ver').textContent = 'v' + v).catch(() => {});
+// In-app updates from GitHub Releases (core/updates.js); only in the desktop app.
+if (api.update_state) LwUpdates.init({ call: (name, arg) => api['update_' + name](arg), slot: $('updates-slot') });
 
 // ---------- style lives in the file, as a %% clearflow: line ----------
 const DIR_RE = /^\s*%%\s*clearflow\s*:.*$/im;
