@@ -12,6 +12,7 @@ import traceback
 from pathlib import Path
 
 from . import REPO, __version__, icons, standalone, updater
+from . import filescout_bridge as fsb   # File Scout instead of Finder on a Mac, when installed
 
 TITLE = "Clearflow"
 STATIC = Path(__file__).parent / "static"
@@ -141,15 +142,28 @@ class Api:
         return None
 
     def open(self):
-        p = _first(_window.create_file_dialog(_open_dialog(), file_types=FILE_TYPES))
+        start = str(self.path.parent) if self.path else None
+        r = fsb.pick("file", app="Clearflow", title="Open a diagram", start=start, types=["mmd", "mermaid", "md", "txt"])
+        if r is not fsb.UNAVAILABLE:
+            p = r[0] if r else None
+        else:
+            p = _first(_window.create_file_dialog(_open_dialog(), file_types=FILE_TYPES))
         return self._doc(Path(p)) if p else None
+
+    @staticmethod
+    def _ask_save(folder, filename, file_types, title):
+        """Where to save: File Scout's save window when it is installed, else the system dialog."""
+        r = fsb.pick("save", app="Clearflow", title=title, start=folder, name=filename)
+        if r is not fsb.UNAVAILABLE:
+            return r[0] if r else None
+        return _first(_window.create_file_dialog(_save_dialog(), directory=folder,
+                                                 save_filename=filename, file_types=file_types))
 
     def save(self, text, name=None, save_as=False):
         target = self.path
         if save_as or not target:
             folder = str(self.path.parent) if self.path else str(Path.home() / "Documents")
-            p = _first(_window.create_file_dialog(_save_dialog(), directory=folder,
-                                                  save_filename=name or "diagram.mmd", file_types=("Mermaid diagram (*.mmd)",)))
+            p = self._ask_save(folder, name or "diagram.mmd", ("Mermaid diagram (*.mmd)",), "Save the diagram")
             if not p:
                 return {"cancelled": True}
             target = Path(p if p.lower().endswith((".mmd", ".mermaid")) else p + ".mmd")
@@ -163,8 +177,7 @@ class Api:
     def export(self, kind, data, name):
         """kind: 'svg' (text) or 'png' (data URL). Asks where to save, next to the diagram by default."""
         folder = str(self.path.parent) if self.path else str(Path.home() / "Documents")
-        p = _first(_window.create_file_dialog(_save_dialog(), directory=folder, save_filename=f"{name}.{kind}",
-                                              file_types=(f"{kind.upper()} image (*.{kind})",)))
+        p = self._ask_save(folder, f"{name}.{kind}", (f"{kind.upper()} image (*.{kind})",), f"Export as {kind.upper()}")
         if not p:
             return {"cancelled": True}
         out = Path(p if p.lower().endswith("." + kind) else f"{p}.{kind}")
@@ -205,6 +218,8 @@ class Api:
 
     def show_in_folder(self, path):
         if path and os.path.exists(path):
+            if fsb.reveal(path):
+                return
             if WIN:
                 subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
             elif MAC:
