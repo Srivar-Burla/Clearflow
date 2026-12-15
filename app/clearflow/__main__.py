@@ -34,7 +34,7 @@ def _sources(path: str) -> list[tuple[str, str]]:
 
 
 def _opts(a) -> dict:
-    o = {k: getattr(a, k) for k in ("theme", "layout", "curve", "spacing") if getattr(a, k, None)}
+    o = {k: getattr(a, k) for k in ("theme", "layout", "curve", "spacing", "style") if getattr(a, k, None)}
     if o:
         o["force"] = True
     if getattr(a, "transparent", False):
@@ -56,7 +56,7 @@ def cmd_render(a) -> int:
     status = 0
     if a.format == "html":
         from . import standalone
-        o = {k: getattr(a, k) for k in ("theme", "layout", "curve", "spacing") if getattr(a, k, None)}
+        o = {k: getattr(a, k) for k in ("theme", "layout", "curve", "spacing", "style") if getattr(a, k, None)}
         if o:
             o["force"] = True
         for name, text, out in jobs:
@@ -131,6 +131,7 @@ def main(argv=None) -> int:
         p.add_argument("--layout", choices=["layered", "tree", "radial", "organic"])
         p.add_argument("--curve", choices=["rounded", "smooth", "straight"])
         p.add_argument("--spacing", choices=["compact", "normal", "roomy"])
+        p.add_argument("--style", choices=["clean", "sketch"], help="sketch: hand-drawn lines and handwriting")
 
     p = sub.add_parser("render", help="render to SVG or PNG")
     p.add_argument("inputs", nargs="+", help=".mmd or .md files, or - for stdin")

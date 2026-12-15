@@ -132,7 +132,7 @@ class Api:
         return __version__
 
     def font_css(self):
-        css = standalone.font_css()
+        css = standalone.font_css() + standalone.sketch_font_css()
         mono = base64.b64encode((STATIC / "fonts" / "jetbrains-mono-latin-400-normal.woff2").read_bytes()).decode()
         return css + '@font-face{font-family:"JetBrains Mono";font-weight:400;src:url(data:font/woff2;base64,%s) format("woff2")}' % mono
 

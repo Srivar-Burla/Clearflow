@@ -61,11 +61,16 @@ class Renderer:
     def __init__(self, page):
         self.page = page
         self._font = None
+        self._sketch = None
 
     def render(self, text: str, **opts) -> dict:
         if opts.pop("embed_font", True):
             self._font = self._font or embedded_font_css()
             opts["embedFont"] = self._font
+            if self._sketch is None:
+                from .standalone import sketch_font_css
+                self._sketch = sketch_font_css()
+            opts["sketchFont"] = self._sketch
         return self.page.evaluate(
             """async ([text, opts]) => {
                 const P = await window.ClearflowReady;
