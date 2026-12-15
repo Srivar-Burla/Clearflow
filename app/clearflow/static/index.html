@@ -137,6 +137,7 @@
         <button class="lw-btn lw-btn-sm lw-btn-ghost" data-ex="copy-plain" title="Without Clearflow's %% extras">Copy plain Mermaid</button>
       </div>
     </div>
+    <span id="about-slot"></span>
     <span id="updates-slot"></span>
   </div>
 </header>
@@ -230,6 +231,7 @@
 
 <script src="core/bundle.js"></script>
 <script src="core/updates.js"></script>
+<script src="core/about.js"></script>
 <script>
 (async () => {
 const P = window.Clearflow, EXAMPLES = window.ClearflowExamples;
@@ -274,6 +276,47 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 api.version().then(v => $('ver').textContent = 'v' + v).catch(() => {});
 // In-app updates from GitHub Releases (core/updates.js); only in the desktop app.
 if (api.update_state) LwUpdates.init({ call: (name, arg) => api['update_' + name](arg), slot: $('updates-slot') });
+// "About & how to use" (core/about.js): the About button, F1 or "?".
+LwAbout.init({
+  slot: $('about-slot'),
+  name: 'Clearflow',
+  version: () => api.version(),
+  tagline: 'Draws Mermaid diagrams so people can *follow* them, and lets you edit them by hand.',
+  what: [
+    'Reads ordinary Mermaid and draws it as clean cards with icons, tidy groups and labels that sit on their lines.',
+    'Lets you draw by drag and drop: shapes from the palette, lines from the dots on a box. The Mermaid code is written for you, and the code and canvas stay in step.',
+    'Checks a diagram for what makes it hard to read (too many boxes, crossing lines, unlabelled branches) in the Checks panel.',
+    'Keeps the file plain Mermaid. Clearflow\'s extras live in %% comment lines, so it still renders on GitHub.',
+    'Works offline. Icons, fonts and the renderer are on this computer.',
+  ],
+  steps: [
+    ['Start a diagram', 'Type or paste Mermaid on the left, open a .mmd or .md file, pick one from Examples, or choose a type under Start drawing on an empty canvas.'],
+    ['Draw and arrange', 'Drag shapes onto the canvas, drag from a box\'s dots to connect it, double-click to rename. Drag boxes or groups to place them; the side panel sets icons, badges and status.'],
+    ['Style it', 'Pick a theme, layout, line style, spacing and look (clean or hand-drawn). These are saved in the file.'],
+    ['Fix what Checks flags', 'Read the notes under the canvas and adjust until they are clear.'],
+    ['Save or export', 'Save keeps the .mmd. Export makes a PNG or SVG, copies the image, or copies the Mermaid to paste into GitHub, docs or an AI chat.'],
+  ],
+  keys: [
+    ['Mod+S', 'Save (add Shift to save as)'],
+    ['Mod+O', 'Open a file'],
+    ['Mod+N', 'New diagram'],
+    ['Mod+E', 'Export a PNG'],
+    ['Mod+Z', 'Undo (Mod+Y or Mod+Shift+Z to redo)'],
+    ['Delete', 'Remove the selected box or line'],
+    ['Enter', 'Rename the selected box'],
+    ['F1', 'This card'],
+  ],
+  tips: [
+    'Show or hide the code with Code in the top bar.',
+    'Drop a .mmd or .md file anywhere on the window to open it.',
+    'The command line does the same from a terminal: clearflow render, clearflow check, clearflow icons.',
+    'The clearflow-diagrams skill makes Claude hand you a rendered picture instead of raw Mermaid.',
+  ],
+  repo: 'Srivar-Burla/Clearflow',
+  license: 'MIT',
+  openLink: url => api.update_open_page ? api.update_open_page(url) : window.open(url, '_blank', 'noopener'),
+  updates: api.update_state ? () => LwUpdates.open() : null,
+});
 
 // ---------- style lives in the file, as a %% clearflow: line ----------
 const DIR_RE = /^\s*%%\s*clearflow\s*:.*$/im;
