@@ -47,3 +47,7 @@ These entries were reconstructed on 14 December 2026 from the commit history and
 **Three more diagram types moved from Mermaid's drawing to Clearflow's own.** State diagrams got start and end dots, choices, fork bars, composite states and notes; class diagrams got boxes with members and UML line ends; ER diagrams got entity tables with key columns and crow's-foot ends. A new `graphedit.js` edits their Mermaid in place the same way `flowedit.js` does for flowcharts: add, connect, rename, delete, edge labels, class relations and counts, ER cardinality, members and columns. The palette and side panel change with the diagram type, and an empty canvas offers a type picker.
 
 **Not yet installed on my PC.** The install of this build paused because two editor windows were still open, and I have no record of it resuming.
+
+## Entry 9: About and how to use (15 December 2026)
+
+**I asked for a quick way to see what each app is, what it does and how to use it.** Clearflow 0.4.1 has an **About** button in the top bar (also F1 or ?) that opens a Linework card: what Clearflow is, what it does, five steps from blank canvas to export, the keyboard shortcuts, a few things worth knowing, the version, the license, a GitHub link and Check for updates. The card comes from `static/core/about.js`, the same file in every app that has a web page, with each app passing its own words.
